@@ -124,6 +124,7 @@ struct USBHostDevice {
     char                             *input_report_socket;
     uint8_t                          input_report_endpoint;
     int                              input_report_fd;
+    int                              input_report_client_fd;
     struct sockaddr_un               input_report_addr;
     socklen_t                        input_report_addr_len;
     uint64_t                         input_report_sequence;
@@ -261,6 +262,7 @@ static void usb_host_attach_kernel(USBHostDevice *s);
 #ifdef CONFIG_LINUX
 static void usb_host_input_observer_init(USBHostDevice *s)
 {
+    struct sockaddr_un addr = { 0 };
     size_t path_len;
 
     if (!s->input_report_socket || !s->input_report_socket[0]) {
@@ -268,45 +270,61 @@ static void usb_host_input_observer_init(USBHostDevice *s)
     }
 
     path_len = strlen(s->input_report_socket);
-    if (path_len >= sizeof(s->input_report_addr.sun_path)) {
+    if (path_len >= sizeof(addr.sun_path)) {
         warn_report("usb-host input observer socket path is too long: %s",
                     s->input_report_socket);
         return;
     }
 
-    s->input_report_fd = socket(AF_UNIX,
-                                SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK,
-                                0);
+    s->input_report_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (s->input_report_fd < 0) {
         warn_report("usb-host input observer failed to create socket: %s",
                     strerror(errno));
         return;
     }
 
-    memset(&s->input_report_addr, 0, sizeof(s->input_report_addr));
-    s->input_report_addr.sun_family = AF_UNIX;
-    memcpy(s->input_report_addr.sun_path, s->input_report_socket,
-           path_len + 1);
-    s->input_report_addr_len = offsetof(struct sockaddr_un, sun_path) +
-                               path_len + 1;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    memcpy(addr.sun_path, s->input_report_socket, path_len + 1);
 
-    info_report("usb-host input observer enabled for endpoint 0x%02x -> %s",
-                s->input_report_endpoint, s->input_report_socket);
+    unlink(s->input_report_socket);
+    if (bind(s->input_report_fd, (struct sockaddr *)&addr,
+             offsetof(struct sockaddr_un, sun_path) + path_len + 1) < 0 ||
+        listen(s->input_report_fd, 4) < 0) {
+        warn_report("usb-host input observer failed to bind %s: %s",
+                    s->input_report_socket, strerror(errno));
+        close(s->input_report_fd);
+        s->input_report_fd = -1;
+        return;
+    }
+
+    s->input_report_client_fd = -1;
+    info_report("usb-host input observer listening on %s for endpoint 0x%02x",
+                s->input_report_socket, s->input_report_endpoint);
 }
+
 
 static void usb_host_input_observer_close(USBHostDevice *s)
 {
+    if (s->input_report_client_fd >= 0) {
+        close(s->input_report_client_fd);
+        s->input_report_client_fd = -1;
+    }
     if (s->input_report_fd < 0) {
         return;
     }
 
     close(s->input_report_fd);
     s->input_report_fd = -1;
+    if (s->input_report_socket && s->input_report_socket[0]) {
+        unlink(s->input_report_socket);
+    }
     info_report("usb-host input observer stopped: sent=%" PRIu64
                 " dropped=%" PRIu64,
                 s->input_report_sequence - s->input_report_dropped,
                 s->input_report_dropped);
 }
+
 
 static void usb_host_input_observer_emit(USBHostDevice *s, USBPacket *p,
                                          const uint8_t *data, size_t length)
@@ -315,6 +333,7 @@ static void usb_host_input_observer_emit(USBHostDevice *s, USBPacket *p,
     uint8_t endpoint = USB_DIR_IN | p->ep->nr;
     size_t copy_len;
     ssize_t sent;
+    int client_fd;
 
     if (s->input_report_fd < 0 ||
         (s->input_report_endpoint &&
@@ -339,12 +358,25 @@ static void usb_host_input_observer_emit(USBHostDevice *s, USBPacket *p,
     report.length = copy_len;
     memcpy(report.data, data, copy_len);
 
-    sent = sendto(s->input_report_fd, &report, sizeof(report),
-                  MSG_DONTWAIT | MSG_NOSIGNAL,
-                  (const struct sockaddr *)&s->input_report_addr,
-                  s->input_report_addr_len);
+    if (s->input_report_client_fd < 0) {
+        s->input_report_client_fd = accept4(s->input_report_fd, NULL, NULL,
+                                            SOCK_CLOEXEC | SOCK_NONBLOCK);
+    }
+    client_fd = s->input_report_client_fd;
+    if (client_fd < 0) {
+        s->input_report_dropped++;
+        return;
+    }
+
+    sent = send(client_fd, &report, sizeof(report),
+                MSG_DONTWAIT | MSG_NOSIGNAL);
     if (sent != sizeof(report)) {
         s->input_report_dropped++;
+        if (sent < 0) {
+            close(client_fd);
+            s->input_report_client_fd = -1;
+        }
+        return;
     }
 }
 
@@ -1951,6 +1983,7 @@ static void usb_host_instance_init(Object *obj)
 
 #ifdef CONFIG_LINUX
     s->input_report_fd = -1;
+    s->input_report_client_fd = -1;
     s->input_control_fd = -1;
 #endif
 
