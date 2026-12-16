@@ -406,13 +406,39 @@ static void usb_host_input_control_init(USBHostDevice *s)
     if (!s->input_control_report_length ||
         s->input_control_report_length > USB_HOST_INPUT_REPORT_DATA_SIZE ||
         (s->input_control_delta_bits != 8 &&
-         s->input_control_delta_bits != 16) ||
-        s->input_control_x_offset + (s->input_control_delta_bits / 8) >
-            s->input_control_report_length ||
-        s->input_control_y_offset + (s->input_control_delta_bits / 8) >
-            s->input_control_report_length ||
-        abs((int)s->input_control_x_offset -
-            (int)s->input_control_y_offset) < (s->input_control_delta_bits / 8)) {
+         s->input_control_delta_bits != 12 &&
+         s->input_control_delta_bits != 16)) {
+        warn_report("usb-host input control has invalid report layout: "
+                    "length=%u bits=%u",
+                    s->input_control_report_length,
+                    s->input_control_delta_bits);
+        return;
+    }
+    if (s->input_control_delta_bits == 12) {
+        /* Packed 12-bit signed layout (high-rate dongles): X spans bytes
+         * [x, x+1] (low 8 bits plus the low nibble of x+1, sign at bit 11),
+         * Y spans [x+1, x+2] (high nibble of x+1 plus the full x+2 byte,
+         * sign at bit 11 of Y). The middle byte is shared, so Y must start
+         * exactly one byte after X. */
+        if (s->input_control_y_offset != s->input_control_x_offset + 1 ||
+            s->input_control_x_offset + 3 >
+                s->input_control_report_length) {
+            warn_report("usb-host input control has invalid packed layout: "
+                        "length=%u offsets=%u/%u",
+                        s->input_control_report_length,
+                        s->input_control_x_offset,
+                        s->input_control_y_offset);
+            return;
+        }
+    } else if (s->input_control_x_offset +
+                   (s->input_control_delta_bits / 8) >
+                   s->input_control_report_length ||
+               s->input_control_y_offset +
+                   (s->input_control_delta_bits / 8) >
+                   s->input_control_report_length ||
+               abs((int)s->input_control_x_offset -
+                   (int)s->input_control_y_offset) <
+                   (s->input_control_delta_bits / 8)) {
         warn_report("usb-host input control has invalid report layout: "
                     "length=%u offsets=%u/%u",
                     s->input_control_report_length,
@@ -420,16 +446,20 @@ static void usb_host_input_control_init(USBHostDevice *s)
                     s->input_control_y_offset);
         return;
     }
+    uint32_t x_span = (s->input_control_delta_bits == 12) ? 3 :
+                      (s->input_control_delta_bits / 8);
+    uint32_t y_span = (s->input_control_delta_bits == 12) ? 2 :
+                      (s->input_control_delta_bits / 8);
     if (s->input_control_wheel_offset !=
             USB_HOST_INPUT_CONTROL_DISABLED_OFFSET &&
         (s->input_control_wheel_offset >=
              s->input_control_report_length ||
          (s->input_control_wheel_offset >= s->input_control_x_offset &&
           s->input_control_wheel_offset <
-              s->input_control_x_offset + (s->input_control_delta_bits / 8)) ||
+              s->input_control_x_offset + x_span) ||
          (s->input_control_wheel_offset >= s->input_control_y_offset &&
           s->input_control_wheel_offset <
-              s->input_control_y_offset + (s->input_control_delta_bits / 8)))) {
+              s->input_control_y_offset + y_span))) {
         warn_report("usb-host input control wheel offset is invalid: %u",
                     s->input_control_wheel_offset);
         return;
@@ -439,10 +469,10 @@ static void usb_host_input_control_init(USBHostDevice *s)
         !s->input_control_primary_mask ||
         (s->input_control_buttons_offset >= s->input_control_x_offset &&
          s->input_control_buttons_offset <
-             s->input_control_x_offset + sizeof(int16_t)) ||
+             s->input_control_x_offset + x_span) ||
         (s->input_control_buttons_offset >= s->input_control_y_offset &&
          s->input_control_buttons_offset <
-             s->input_control_y_offset + sizeof(int16_t))) {
+             s->input_control_y_offset + y_span)) {
         warn_report("usb-host input control button layout is invalid: "
                     "offset=%u mask=%#x",
                     s->input_control_buttons_offset,
@@ -677,7 +707,8 @@ static bool usb_host_input_control_apply(USBHostDevice *s, USBPacket *p,
 
     required_length = MAX(
         MAX(s->input_control_x_offset, s->input_control_y_offset) +
-            (s->input_control_delta_bits / 8),
+            (s->input_control_delta_bits == 12 ? 2 :
+             s->input_control_delta_bits / 8),
         s->input_control_buttons_offset + 1);
     if (length < required_length) {
         return false;
@@ -707,7 +738,29 @@ static bool usb_host_input_control_apply(USBHostDevice *s, USBPacket *p,
     step_y = CLAMP(s->input_control_pending_y,
                    -(int32_t)s->input_control_max_step,
                    (int32_t)s->input_control_max_step);
-    if (s->input_control_delta_bits == 8) {
+    if (s->input_control_delta_bits == 12) {
+        /* Packed 12-bit signed X/Y with a shared middle byte. */
+        int32_t raw_x = data[s->input_control_x_offset] |
+                        ((data[s->input_control_x_offset + 1] & 0x0f) << 8);
+        int32_t raw_y = ((data[s->input_control_x_offset + 1] >> 4) & 0x0f) |
+                        (data[s->input_control_x_offset + 2] << 4);
+        if (raw_x & 0x800) {
+            raw_x -= 0x1000;
+        }
+        if (raw_y & 0x800) {
+            raw_y -= 0x1000;
+        }
+        physical_x = raw_x;
+        physical_y = raw_y;
+        combined_x = CLAMP(physical_x + step_x, -2048, 2047);
+        combined_y = CLAMP(physical_y + step_y, -2048, 2047);
+        applied_x = combined_x - physical_x;
+        applied_y = combined_y - physical_y;
+        data[s->input_control_x_offset] = combined_x & 0xff;
+        data[s->input_control_x_offset + 1] =
+            ((combined_x >> 8) & 0x0f) | ((combined_y & 0x0f) << 4);
+        data[s->input_control_x_offset + 2] = (combined_y >> 4) & 0xff;
+    } else if (s->input_control_delta_bits == 8) {
         physical_x = (int8_t)data[s->input_control_x_offset];
         physical_y = (int8_t)data[s->input_control_y_offset];
         combined_x = CLAMP(physical_x + step_x, INT8_MIN, INT8_MAX);
@@ -767,7 +820,11 @@ static size_t usb_host_input_control_synthesize(USBHostDevice *s,
     } else {
         memset(data, 0, length);
     }
-    if (s->input_control_delta_bits == 8) {
+    if (s->input_control_delta_bits == 12) {
+        data[s->input_control_x_offset] = 0;
+        data[s->input_control_x_offset + 1] = 0;
+        data[s->input_control_x_offset + 2] = 0;
+    } else if (s->input_control_delta_bits == 8) {
         data[s->input_control_x_offset] = 0;
         data[s->input_control_y_offset] = 0;
     } else {
