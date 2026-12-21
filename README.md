@@ -20,19 +20,20 @@
 
 ```bash
 mkdir -p build && cd build
-../configure --prefix=/opt/vm-studio --target-list=x86_64-softmmu \
+../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
   --enable-seccomp --enable-cap-ng --enable-gnutls --enable-zstd --enable-tpm \
   --enable-slirp --enable-spice --enable-numa --enable-pie \
   --disable-docs --disable-guest-agent --disable-user --disable-tools \
   --disable-gtk --disable-sdl --enable-vnc --disable-werror
 ninja -j"$(nproc)" qemu-system-x86_64
-sudo install -Dm755 qemu-system-x86_64 /opt/vm-studio/bin/qemu-system-x86_64
+sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
+sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
 在 Kiln 的 `host.toml` 中指定：
 
 ```toml
 [qemu]
-binary = "/opt/vm-studio/bin/qemu-system-x86_64"
+binary = "/opt/kiln-qemu/bin/qemu-system-x86_64"
 ```
