@@ -32,6 +32,7 @@
 #include "trace.h"
 
 #include "hw/acpi/aml-build.h"
+#include "hw/pci/pci.h"
 #include "hw/i386/x86.h"
 #include "hw/i386/topology.h"
 
@@ -352,6 +353,42 @@ static void x86_machine_set_acpi_waet(Object *obj, bool value, Error **errp)
     X86_MACHINE(obj)->acpi_waet = value;
 }
 
+static void x86_machine_get_pci_subvendor_id(Object *obj, Visitor *v,
+                                             const char *name, void *opaque,
+                                             Error **errp)
+{
+    uint16_t val = pci_get_global_default_sub_vendor_id();
+    visit_type_uint16(v, name, &val, errp);
+}
+
+static void x86_machine_set_pci_subvendor_id(Object *obj, Visitor *v,
+                                             const char *name, void *opaque,
+                                             Error **errp)
+{
+    uint16_t val = 0;
+    if (visit_type_uint16(v, name, &val, errp) && val) {
+        pci_set_global_default_subsystem_id(val, 0);
+    }
+}
+
+static void x86_machine_get_pci_subdevice_id(Object *obj, Visitor *v,
+                                             const char *name, void *opaque,
+                                             Error **errp)
+{
+    uint16_t val = pci_get_global_default_sub_device_id();
+    visit_type_uint16(v, name, &val, errp);
+}
+
+static void x86_machine_set_pci_subdevice_id(Object *obj, Visitor *v,
+                                             const char *name, void *opaque,
+                                             Error **errp)
+{
+    uint16_t val = 0;
+    if (visit_type_uint16(v, name, &val, errp) && val) {
+        pci_set_global_default_subsystem_id(0, val);
+    }
+}
+
 static void x86_machine_get_bus_lock_ratelimit(Object *obj, Visitor *v,
                                 const char *name, void *opaque, Error **errp)
 {
@@ -498,6 +535,18 @@ static void x86_machine_class_init(ObjectClass *oc, const void *data)
                                    x86_machine_set_acpi_waet);
     object_class_property_set_description(oc, X86_MACHINE_ACPI_WAET,
                                           "Build Windows ACPI Emulated Devices Table (WAET, default: on)");
+
+    object_class_property_add(oc, X86_MACHINE_PCI_SUBVENDOR_ID, "uint16",
+                              x86_machine_get_pci_subvendor_id,
+                              x86_machine_set_pci_subvendor_id, NULL, NULL);
+    object_class_property_set_description(oc, X86_MACHINE_PCI_SUBVENDOR_ID,
+                                          "Override default PCI subsystem vendor ID for built-in devices");
+
+    object_class_property_add(oc, X86_MACHINE_PCI_SUBDEVICE_ID, "uint16",
+                              x86_machine_get_pci_subdevice_id,
+                              x86_machine_set_pci_subdevice_id, NULL, NULL);
+    object_class_property_set_description(oc, X86_MACHINE_PCI_SUBDEVICE_ID,
+                                          "Override default PCI subsystem device ID for built-in devices");
 
     object_class_property_add(oc, X86_MACHINE_BUS_LOCK_RATELIMIT, "uint64_t",
                                 x86_machine_get_bus_lock_ratelimit,

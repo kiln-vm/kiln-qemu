@@ -107,6 +107,8 @@ struct X86MachineState {
 #define X86_MACHINE_OEM_CREATOR_ID   "x-oem-creator-id"
 #define X86_MACHINE_FWCFG_ACPI       "x-fwcfg-acpi"
 #define X86_MACHINE_ACPI_WAET        "x-acpi-waet"
+#define X86_MACHINE_PCI_SUBVENDOR_ID "x-pci-subvendor-id"
+#define X86_MACHINE_PCI_SUBDEVICE_ID "x-pci-subdevice-id"
 #define X86_MACHINE_BUS_LOCK_RATELIMIT  "bus-lock-ratelimit"
 
 #define TYPE_X86_MACHINE   MACHINE_TYPE_NAME("x86")

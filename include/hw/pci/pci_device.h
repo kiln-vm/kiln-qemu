@@ -178,6 +178,10 @@ struct PCIDevice {
     /* ID of standby device in net_failover pair */
     char *failover_pair_id;
     uint32_t acpi_index;
+    uint16_t x_vendor_id;
+    uint16_t x_device_id;
+    uint16_t x_subvendor_id;
+    uint16_t x_subdevice_id;
 
     /*
      * Indirect DMA region bounce buffer size as configured for the device. This

@@ -1116,5 +1116,8 @@ MSIMessage pci_get_msi_message(PCIDevice *dev, int vector);
 void pci_set_enabled(PCIDevice *pci_dev, bool state);
 void pci_set_power(PCIDevice *pci_dev, bool state);
 int pci_pm_init(PCIDevice *pci_dev, uint8_t offset, Error **errp);
+void pci_set_global_default_subsystem_id(uint16_t vendor_id, uint16_t device_id);
+uint16_t pci_get_global_default_sub_vendor_id(void);
+uint16_t pci_get_global_default_sub_device_id(void);
 
 #endif

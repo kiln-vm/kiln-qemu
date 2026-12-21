@@ -95,6 +95,10 @@ static const Property pci_props[] = {
     DEFINE_PROP_STRING("failover_pair_id", PCIDevice,
                        failover_pair_id),
     DEFINE_PROP_UINT32("acpi-index",  PCIDevice, acpi_index, 0),
+    DEFINE_PROP_UINT16("x-id-vendor", PCIDevice, x_vendor_id, 0),
+    DEFINE_PROP_UINT16("x-id-device", PCIDevice, x_device_id, 0),
+    DEFINE_PROP_UINT16("x-id-subvendor", PCIDevice, x_subvendor_id, 0),
+    DEFINE_PROP_UINT16("x-id-subdevice", PCIDevice, x_subdevice_id, 0),
     DEFINE_PROP_BIT("x-pcie-err-unc-mask", PCIDevice, cap_present,
                     QEMU_PCIE_ERR_UNC_MASK_BITNR, true),
     DEFINE_PROP_BIT("x-pcie-ari-nextfn-1", PCIDevice, cap_present,
@@ -357,6 +361,26 @@ static void pci_del_option_rom(PCIDevice *pdev);
 
 static uint16_t pci_default_sub_vendor_id = PCI_SUBVENDOR_ID_REDHAT_QUMRANET;
 static uint16_t pci_default_sub_device_id = PCI_SUBDEVICE_ID_QEMU;
+
+void pci_set_global_default_subsystem_id(uint16_t vendor_id, uint16_t device_id)
+{
+    if (vendor_id) {
+        pci_default_sub_vendor_id = vendor_id;
+    }
+    if (device_id) {
+        pci_default_sub_device_id = device_id;
+    }
+}
+
+uint16_t pci_get_global_default_sub_vendor_id(void)
+{
+    return pci_default_sub_vendor_id;
+}
+
+uint16_t pci_get_global_default_sub_device_id(void)
+{
+    return pci_default_sub_device_id;
+}
 
 PCIHostStateList pci_host_bridges;
 
@@ -979,6 +1003,53 @@ static void pci_set_default_subsystem_id(PCIDevice *pci_dev)
                  pci_default_sub_vendor_id);
     pci_set_word(pci_dev->config + PCI_SUBSYSTEM_ID,
                  pci_default_sub_device_id);
+}
+
+static void pci_apply_id_overrides(PCIDevice *pci_dev)
+{
+    uint8_t hdr_type = pci_dev->config[PCI_HEADER_TYPE] &
+                       ~PCI_HEADER_TYPE_MULTI_FUNCTION;
+
+    if (pci_dev->x_vendor_id) {
+        pci_config_set_vendor_id(pci_dev->config, pci_dev->x_vendor_id);
+    }
+    if (pci_dev->x_device_id) {
+        pci_config_set_device_id(pci_dev->config, pci_dev->x_device_id);
+    }
+    if (hdr_type == PCI_HEADER_TYPE_NORMAL) {
+        if (pci_dev->x_subvendor_id) {
+            pci_set_word(pci_dev->config + PCI_SUBSYSTEM_VENDOR_ID,
+                         pci_dev->x_subvendor_id);
+        }
+        if (pci_dev->x_subdevice_id) {
+            pci_set_word(pci_dev->config + PCI_SUBSYSTEM_ID,
+                         pci_dev->x_subdevice_id);
+        }
+    } else if (hdr_type == PCI_HEADER_TYPE_BRIDGE) {
+        uint8_t ssvid_cap = pci_find_capability(pci_dev, PCI_CAP_ID_SSVID);
+        if (ssvid_cap) {
+            uint16_t cur_svid = pci_get_word(pci_dev->config + ssvid_cap + 4);
+            bool replace_default =
+                pci_default_sub_vendor_id != PCI_SUBVENDOR_ID_REDHAT_QUMRANET &&
+                (cur_svid == PCI_VENDOR_ID_REDHAT ||
+                 cur_svid == PCI_SUBVENDOR_ID_REDHAT_QUMRANET);
+
+            if (pci_dev->x_subvendor_id) {
+                pci_set_word(pci_dev->config + ssvid_cap + 4,
+                             pci_dev->x_subvendor_id);
+            } else if (replace_default) {
+                pci_set_word(pci_dev->config + ssvid_cap + 4,
+                             pci_default_sub_vendor_id);
+            }
+            if (pci_dev->x_subdevice_id) {
+                pci_set_word(pci_dev->config + ssvid_cap + 6,
+                             pci_dev->x_subdevice_id);
+            } else if (replace_default) {
+                pci_set_word(pci_dev->config + ssvid_cap + 6,
+                             pci_default_sub_device_id);
+            }
+        }
+    }
 }
 
 /*
@@ -2315,6 +2386,7 @@ static void pci_qdev_realize(DeviceState *qdev, Error **errp)
         pci_unregister_acpi_index(pci_dev);
         return;
     }
+    pci_apply_id_overrides(pci_dev);
 
     if (!pcie_sriov_register_device(pci_dev, errp)) {
         do_pci_unregister_device(pci_dev);
@@ -2329,6 +2401,7 @@ static void pci_qdev_realize(DeviceState *qdev, Error **errp)
             return;
         }
     }
+    pci_apply_id_overrides(pci_dev);
 
     if (!pcie_sriov_check_after_realize(pci_dev, errp)) {
         pci_qdev_unrealize(DEVICE(pci_dev));
