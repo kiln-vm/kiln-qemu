@@ -1735,6 +1735,20 @@ Aml *aml_object_type(Aml *object)
     return var;
 }
 
+static char acpi_creator_id[4] = { 'B', 'X', 'P', 'C' };
+
+void acpi_set_creator_id(const char *id)
+{
+    size_t len = id ? strlen(id) : 0;
+    memset(acpi_creator_id, ' ', sizeof(acpi_creator_id));
+    if (len > 4) {
+        len = 4;
+    }
+    if (len > 0) {
+        memcpy(acpi_creator_id, id, len);
+    }
+}
+
 void acpi_table_begin(AcpiTable *desc, GArray *array)
 {
 
@@ -1758,7 +1772,7 @@ void acpi_table_begin(AcpiTable *desc, GArray *array)
     /* OEM Table ID */
     build_append_padded_str(array, desc->oem_table_id, 8, '\0');
     build_append_int_noprefix(array, 1, 4); /* OEM Revision */
-    g_array_append_vals(array, ACPI_BUILD_APPNAME8, 4); /* Creator ID */
+    g_array_append_vals(array, acpi_creator_id, 4); /* Creator ID */
     build_append_int_noprefix(array, 1, 4); /* Creator Revision */
 }
 

@@ -309,6 +309,49 @@ static void x86_machine_set_oem_table_id(Object *obj, const char *value,
     strncpy(x86ms->oem_table_id, value, 8);
 }
 
+static char *x86_machine_get_oem_creator_id(Object *obj, Error **errp)
+{
+    X86MachineState *x86ms = X86_MACHINE(obj);
+    return g_strdup(x86ms->oem_creator_id);
+}
+
+static void x86_machine_set_oem_creator_id(Object *obj, const char *value,
+                                           Error **errp)
+{
+    X86MachineState *x86ms = X86_MACHINE(obj);
+    size_t len = strlen(value);
+
+    if (len > 4) {
+        error_setg(errp,
+                   "User specified "X86_MACHINE_OEM_CREATOR_ID
+                   " value is bigger than 4 bytes in size");
+        return;
+    }
+    g_free(x86ms->oem_creator_id);
+    x86ms->oem_creator_id = g_strndup(value, 4);
+    acpi_set_creator_id(value);
+}
+
+static bool x86_machine_get_fwcfg_acpi(Object *obj, Error **errp)
+{
+    return X86_MACHINE(obj)->fwcfg_acpi;
+}
+
+static void x86_machine_set_fwcfg_acpi(Object *obj, bool value, Error **errp)
+{
+    X86_MACHINE(obj)->fwcfg_acpi = value;
+}
+
+static bool x86_machine_get_acpi_waet(Object *obj, Error **errp)
+{
+    return X86_MACHINE(obj)->acpi_waet;
+}
+
+static void x86_machine_set_acpi_waet(Object *obj, bool value, Error **errp)
+{
+    X86_MACHINE(obj)->acpi_waet = value;
+}
+
 static void x86_machine_get_bus_lock_ratelimit(Object *obj, Visitor *v,
                                 const char *name, void *opaque, Error **errp)
 {
@@ -368,6 +411,9 @@ static void x86_machine_initfn(Object *obj)
     x86ms->pci_irq_mask = ACPI_BUILD_PCI_IRQS;
     x86ms->oem_id = g_strndup(ACPI_BUILD_APPNAME6, 6);
     x86ms->oem_table_id = g_strndup(ACPI_BUILD_APPNAME8, 8);
+    x86ms->oem_creator_id = g_strndup(ACPI_BUILD_APPNAME8, 4);
+    x86ms->fwcfg_acpi = true;
+    x86ms->acpi_waet = true;
     x86ms->bus_lock_ratelimit = 0;
     x86ms->above_4g_mem_start = 4 * GiB;
 }
@@ -378,6 +424,7 @@ static void x86_machine_finalize(Object *obj)
 
     g_free(x86ms->oem_id);
     g_free(x86ms->oem_table_id);
+    g_free(x86ms->oem_creator_id);
 }
 
 static void x86_machine_class_init(ObjectClass *oc, const void *data)
@@ -433,6 +480,24 @@ static void x86_machine_class_init(ObjectClass *oc, const void *data)
                                           "Override the default value of field OEM Table ID "
                                           "in ACPI table header."
                                           "The string may be up to 8 bytes in size");
+
+    object_class_property_add_str(oc, X86_MACHINE_OEM_CREATOR_ID,
+                                  x86_machine_get_oem_creator_id,
+                                  x86_machine_set_oem_creator_id);
+    object_class_property_set_description(oc, X86_MACHINE_OEM_CREATOR_ID,
+                                          "Override ACPI table header Creator ID (up to 4 bytes)");
+
+    object_class_property_add_bool(oc, X86_MACHINE_FWCFG_ACPI,
+                                   x86_machine_get_fwcfg_acpi,
+                                   x86_machine_set_fwcfg_acpi);
+    object_class_property_set_description(oc, X86_MACHINE_FWCFG_ACPI,
+                                          "Expose fw_cfg (QEMU0002) ACPI DSDT device (default: on)");
+
+    object_class_property_add_bool(oc, X86_MACHINE_ACPI_WAET,
+                                   x86_machine_get_acpi_waet,
+                                   x86_machine_set_acpi_waet);
+    object_class_property_set_description(oc, X86_MACHINE_ACPI_WAET,
+                                          "Build Windows ACPI Emulated Devices Table (WAET, default: on)");
 
     object_class_property_add(oc, X86_MACHINE_BUS_LOCK_RATELIMIT, "uint64_t",
                                 x86_machine_get_bus_lock_ratelimit,

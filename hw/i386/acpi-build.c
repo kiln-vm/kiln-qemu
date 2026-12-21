@@ -1188,8 +1188,8 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
     aml_append(scope, aml_name_decl("_S5", pkg));
     aml_append(dsdt, scope);
 
-    /* create fw_cfg node, unconditionally */
-    {
+    /* create fw_cfg node unless disabled via x-fwcfg-acpi=off */
+    if (x86ms->fwcfg_acpi) {
         scope = aml_scope("\\_SB.PCI0");
         fw_cfg_add_acpi_dsdt(scope, x86ms->fw_cfg);
         aml_append(dsdt, scope);
@@ -2168,8 +2168,10 @@ void acpi_build(AcpiBuildTables *tables, MachineState *machine)
                        x86ms->oem_id, x86ms->oem_table_id, &pcms->cxl_devices_state);
     }
 
-    acpi_add_table(table_offsets, tables_blob);
-    build_waet(tables_blob, tables->linker, x86ms->oem_id, x86ms->oem_table_id);
+    if (x86ms->acpi_waet) {
+        acpi_add_table(table_offsets, tables_blob);
+        build_waet(tables_blob, tables->linker, x86ms->oem_id, x86ms->oem_table_id);
+    }
 
     if (pcms->wdat_enabled == true) {
         g_assert(pm.tco_io_base);

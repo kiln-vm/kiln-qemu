@@ -79,6 +79,9 @@ struct X86MachineState {
 
     char *oem_id;
     char *oem_table_id;
+    char *oem_creator_id;
+    bool fwcfg_acpi;
+    bool acpi_waet;
     /*
      * Address space used by IOAPIC device. All IOAPIC interrupts
      * will be translated to MSI messages in the address space.
@@ -101,6 +104,9 @@ struct X86MachineState {
 #define X86_MACHINE_PIC              "pic"
 #define X86_MACHINE_OEM_ID           "x-oem-id"
 #define X86_MACHINE_OEM_TABLE_ID     "x-oem-table-id"
+#define X86_MACHINE_OEM_CREATOR_ID   "x-oem-creator-id"
+#define X86_MACHINE_FWCFG_ACPI       "x-fwcfg-acpi"
+#define X86_MACHINE_ACPI_WAET        "x-acpi-waet"
 #define X86_MACHINE_BUS_LOCK_RATELIMIT  "bus-lock-ratelimit"
 
 #define TYPE_X86_MACHINE   MACHINE_TYPE_NAME("x86")
