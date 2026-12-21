@@ -62,7 +62,10 @@ static struct {
 
 static struct {
     const char *manufacturer, *version, *serial, *asset, *sku;
-} type3;
+    uint8_t chassis_type;
+} type3 = {
+    .chassis_type = 0x01, /* Other */
+};
 
 /*
  * SVVP requires max_speed and current_speed to be set and not being
@@ -109,6 +112,8 @@ static struct {
 static struct {
     const char *loc_pfx, *bank, *manufacturer, *serial, *asset, *part;
     uint16_t speed;
+    uint8_t form_factor;
+    uint8_t mem_type;
 } type17;
 
 static QEnumLookup type41_kind_lookup = {
@@ -282,6 +287,10 @@ static const QemuOptDesc qemu_smbios_type3_opts[] = {
         .name = "sku",
         .type = QEMU_OPT_STRING,
         .help = "SKU number",
+    },{
+        .name = "chassis-type",
+        .type = QEMU_OPT_NUMBER,
+        .help = "SMBIOS chassis type (e.g. 3=Desktop, 10=Notebook)",
     },
     { /* end of list */ }
 };
@@ -469,6 +478,14 @@ static const QemuOptDesc qemu_smbios_type17_opts[] = {
         .name = "speed",
         .type = QEMU_OPT_NUMBER,
         .help = "maximum capable speed",
+    },{
+        .name = "form_factor",
+        .type = QEMU_OPT_NUMBER,
+        .help = "memory form factor (SMBIOS: 9=DIMM, 13=SODIMM)",
+    },{
+        .name = "mem_type",
+        .type = QEMU_OPT_NUMBER,
+        .help = "memory type (SMBIOS: 24=DDR3, 26=DDR4, 34=DDR5)",
     },
     { /* end of list */ }
 };
@@ -656,7 +673,7 @@ static void smbios_build_type_3_table(void)
     SMBIOS_BUILD_TABLE_PRE(3, T3_BASE, true); /* required */
 
     SMBIOS_TABLE_SET_STR(3, manufacturer_str, type3.manufacturer);
-    t->type = 0x01; /* Other */
+    t->type = type3.chassis_type;
     SMBIOS_TABLE_SET_STR(3, version_str, type3.version);
     SMBIOS_TABLE_SET_STR(3, serial_number_str, type3.serial);
     SMBIOS_TABLE_SET_STR(3, asset_tag_number_str, type3.asset);
@@ -892,13 +909,19 @@ static void smbios_build_type_17_table(unsigned instance, uint64_t size)
         t->size = cpu_to_le16(MAX_T17_STD_SZ);
         t->extended_size = cpu_to_le32(size_mb);
     }
-    t->form_factor = 0x09; /* DIMM */
+    t->form_factor = type17.form_factor ? type17.form_factor : 0x09; /* DIMM */
     t->device_set = 0; /* Not in a set */
     snprintf(loc_str, sizeof(loc_str), "%s %d", type17.loc_pfx, instance);
     SMBIOS_TABLE_SET_STR(17, device_locator_str, loc_str);
     SMBIOS_TABLE_SET_STR(17, bank_locator_str, type17.bank);
-    t->memory_type = 0x07; /* RAM */
-    t->type_detail = cpu_to_le16(0x02); /* Other */
+    t->memory_type = type17.mem_type ? type17.mem_type : 0x07; /* RAM */
+    if (type17.mem_type) {
+        t->total_width = cpu_to_le16(64);
+        t->data_width = cpu_to_le16(64);
+        t->type_detail = cpu_to_le16(0x0080); /* Synchronous */
+    } else {
+        t->type_detail = cpu_to_le16(0x02); /* Other */
+    }
     t->speed = cpu_to_le16(type17.speed);
     SMBIOS_TABLE_SET_STR(17, manufacturer_str, type17.manufacturer);
     SMBIOS_TABLE_SET_STR(17, serial_number_str, type17.serial);
@@ -1465,6 +1488,9 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
             save_opt(&type3.serial, opts, "serial");
             save_opt(&type3.asset, opts, "asset");
             save_opt(&type3.sku, opts, "sku");
+            if (qemu_opt_get(opts, "chassis-type")) {
+                type3.chassis_type = qemu_opt_get_number(opts, "chassis-type", 0x01);
+            }
             return;
         case 4:
             if (!qemu_opts_validate(opts, qemu_smbios_type4_opts, errp)) {
@@ -1544,6 +1570,8 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
             save_opt(&type17.asset, opts, "asset");
             save_opt(&type17.part, opts, "part");
             type17.speed = qemu_opt_get_number(opts, "speed", 0);
+            type17.form_factor = qemu_opt_get_number(opts, "form_factor", 0);
+            type17.mem_type = qemu_opt_get_number(opts, "mem_type", 0);
             return;
         case 41: {
             struct type41_instance *t41_i;
