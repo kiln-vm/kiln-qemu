@@ -1,0 +1,953 @@
+From eb3a52da65b75e7e71c0a015baa00f81ef75533e Mon Sep 17 00:00:00 2001
+From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 05:54:20 -0500
+Subject: [PATCH] usb-host: add input report observer and input control bridge
+
+Consolidates the usb-host input observer and control bridge commits
+(d5a8ab524, 7908fdaa6, 81ca850a2):
+- Input report observer over AF_UNIX SOCK_STREAM server (input-report-socket / input-report-endpoint)
+- Input control bridge over AF_UNIX SOCK_DGRAM (input-control-socket and layout/runtime properties)
+- Packed 12-bit signed X/Y mouse report layout support for high-polling-rate dongles
+---
+ hw/usb/host-libusb.c | 833 ++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 830 insertions(+), 3 deletions(-)
+
+diff --git a/hw/usb/host-libusb.c b/hw/usb/host-libusb.c
+index 379b4ba74..d6c2a7f2b 100644
+--- a/hw/usb/host-libusb.c
++++ b/hw/usb/host-libusb.c
+@@ -38,6 +38,10 @@
+ #ifndef CONFIG_WIN32
+ #include <poll.h>
+ #endif
++#ifdef CONFIG_LINUX
++#include <sys/socket.h>
++#include <sys/un.h>
++#endif
+ #include <libusb.h>
+ 
+ #ifdef CONFIG_LINUX
+@@ -48,9 +52,11 @@
+ #include "qapi/error.h"
+ #include "migration/vmstate.h"
+ #include "monitor/monitor.h"
++#include "qemu/bswap.h"
+ #include "qemu/error-report.h"
+ #include "qemu/main-loop.h"
+ #include "qemu/module.h"
++#include "qemu/timer.h"
+ #include "system/runstate.h"
+ #include "system/system.h"
+ #include "trace.h"
+@@ -61,6 +67,22 @@
+ /* ------------------------------------------------------------------------ */
+ 
+ #define TYPE_USB_HOST_DEVICE "usb-host"
++#define USB_HOST_INPUT_REPORT_MAGIC 0x31494652U /* "RFI1" in little endian */
++#define USB_HOST_INPUT_REPORT_VERSION 1
++#define USB_HOST_INPUT_REPORT_HEADER_SIZE 32
++#define USB_HOST_INPUT_REPORT_DATA_SIZE 64
++#define USB_HOST_INPUT_CONTROL_MAGIC 0x31434652U /* "RFC1" in little endian */
++#define USB_HOST_INPUT_CONTROL_VERSION 2
++#define USB_HOST_INPUT_CONTROL_COMMAND_SIZE 32
++#define USB_HOST_INPUT_CONTROL_FLAG_APPLY 0x0001
++#define USB_HOST_INPUT_CONTROL_FLAG_PRIMARY_DOWN 0x0002
++#define USB_HOST_INPUT_CONTROL_FLAG_PRIMARY_UP 0x0004
++#define USB_HOST_INPUT_CONTROL_MAX_TTL_MS 500
++#define USB_HOST_INPUT_CONTROL_MAX_PENDING 4096
++#define USB_HOST_INPUT_CONTROL_DRAIN_LIMIT 64
++#define USB_HOST_INPUT_CONTROL_FUTURE_SKEW_NS 5000000
++#define USB_HOST_INPUT_CONTROL_DISABLED_OFFSET UINT8_MAX
++
+ OBJECT_DECLARE_SIMPLE_TYPE(USBHostDevice, USB_HOST_DEVICE)
+ 
+ typedef struct USBHostRequest USBHostRequest;
+@@ -98,6 +120,43 @@ struct USBHostDevice {
+     bool                             allow_one_guest_reset;
+     bool                             allow_all_guest_resets;
+     bool                             suppress_remote_wake;
++#ifdef CONFIG_LINUX
++    char                             *input_report_socket;
++    uint8_t                          input_report_endpoint;
++    int                              input_report_fd;
++    int                              input_report_client_fd;
++    struct sockaddr_un               input_report_addr;
++    socklen_t                        input_report_addr_len;
++    uint64_t                         input_report_sequence;
++    uint64_t                         input_report_dropped;
++    char                             *input_control_socket;
++    uint8_t                          input_control_endpoint;
++    uint8_t                          input_control_x_offset;
++    uint8_t                          input_control_y_offset;
++    uint8_t                          input_control_wheel_offset;
++    uint8_t                          input_control_buttons_offset;
++    uint8_t                          input_control_primary_mask;
++    uint8_t                          input_control_report_length;
++    uint8_t                          input_control_delta_bits;
++    uint16_t                         input_control_max_step;
++    int                              input_control_fd;
++    uint8_t                          input_control_template[
++                                         USB_HOST_INPUT_REPORT_DATA_SIZE];
++    uint8_t                          input_control_template_length;
++    int32_t                          input_control_pending_x;
++    int32_t                          input_control_pending_y;
++    int64_t                          input_control_deadline_ns;
++    int64_t                          input_control_primary_deadline_ns;
++    bool                             input_control_primary_down;
++    bool                             input_control_pending_button_event;
++    uint64_t                         input_control_last_sequence;
++    uint64_t                         input_control_received;
++    uint64_t                         input_control_applied;
++    uint64_t                         input_control_rejected;
++    uint64_t                         input_control_expired;
++    uint64_t                         input_control_synthetic;
++    uint64_t                         input_control_wake_failures;
++#endif
+ 
+     /* state */
+     QTAILQ_ENTRY(USBHostDevice)      next;
+@@ -136,6 +195,7 @@ struct USBHostRequest {
+     unsigned char                    *cbuf;
+     unsigned int                     clen;
+     bool                             usb3ep0quirk;
++    bool                             input_control_inject;
+     QTAILQ_ENTRY(USBHostRequest)     next;
+ };
+ 
+@@ -156,6 +216,40 @@ struct USBHostIsoRing {
+     QTAILQ_ENTRY(USBHostIsoRing)     next;
+ };
+ 
++typedef struct QEMU_PACKED USBHostInputReport {
++    uint32_t magic;
++    uint16_t version;
++    uint16_t header_size;
++    uint64_t timestamp_ns;
++    uint64_t sequence;
++    uint16_t vendor_id;
++    uint16_t product_id;
++    uint8_t bus_num;
++    uint8_t device_addr;
++    uint8_t endpoint;
++    uint8_t length;
++    uint8_t data[USB_HOST_INPUT_REPORT_DATA_SIZE];
++} USBHostInputReport;
++
++QEMU_BUILD_BUG_ON(sizeof(USBHostInputReport) !=
++                  USB_HOST_INPUT_REPORT_HEADER_SIZE +
++                  USB_HOST_INPUT_REPORT_DATA_SIZE);
++
++typedef struct QEMU_PACKED USBHostInputControlCommand {
++    uint32_t magic;
++    uint16_t version;
++    uint16_t command_size;
++    uint64_t sequence;
++    uint16_t delta_x;
++    uint16_t delta_y;
++    uint16_t ttl_ms;
++    uint16_t flags;
++    uint64_t issued_at_ns;
++} USBHostInputControlCommand;
++
++QEMU_BUILD_BUG_ON(sizeof(USBHostInputControlCommand) !=
++                  USB_HOST_INPUT_CONTROL_COMMAND_SIZE);
++
+ static QTAILQ_HEAD(, USBHostDevice) hostdevs =
+     QTAILQ_HEAD_INITIALIZER(hostdevs);
+ 
+@@ -165,6 +259,654 @@ static void usb_host_nodev(USBHostDevice *s);
+ static void usb_host_detach_kernel(USBHostDevice *s);
+ static void usb_host_attach_kernel(USBHostDevice *s);
+ 
++#ifdef CONFIG_LINUX
++static void usb_host_input_observer_init(USBHostDevice *s)
++{
++    struct sockaddr_un addr = { 0 };
++    size_t path_len;
++
++    if (!s->input_report_socket || !s->input_report_socket[0]) {
++        return;
++    }
++
++    path_len = strlen(s->input_report_socket);
++    if (path_len >= sizeof(addr.sun_path)) {
++        warn_report("usb-host input observer socket path is too long: %s",
++                    s->input_report_socket);
++        return;
++    }
++
++    s->input_report_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
++    if (s->input_report_fd < 0) {
++        warn_report("usb-host input observer failed to create socket: %s",
++                    strerror(errno));
++        return;
++    }
++
++    memset(&addr, 0, sizeof(addr));
++    addr.sun_family = AF_UNIX;
++    memcpy(addr.sun_path, s->input_report_socket, path_len + 1);
++
++    unlink(s->input_report_socket);
++    if (bind(s->input_report_fd, (struct sockaddr *)&addr,
++             offsetof(struct sockaddr_un, sun_path) + path_len + 1) < 0 ||
++        listen(s->input_report_fd, 4) < 0) {
++        warn_report("usb-host input observer failed to bind %s: %s",
++                    s->input_report_socket, strerror(errno));
++        close(s->input_report_fd);
++        s->input_report_fd = -1;
++        return;
++    }
++
++    s->input_report_client_fd = -1;
++    info_report("usb-host input observer listening on %s for endpoint 0x%02x",
++                s->input_report_socket, s->input_report_endpoint);
++}
++
++
++static void usb_host_input_observer_close(USBHostDevice *s)
++{
++    if (s->input_report_client_fd >= 0) {
++        close(s->input_report_client_fd);
++        s->input_report_client_fd = -1;
++    }
++    if (s->input_report_fd < 0) {
++        return;
++    }
++
++    close(s->input_report_fd);
++    s->input_report_fd = -1;
++    if (s->input_report_socket && s->input_report_socket[0]) {
++        unlink(s->input_report_socket);
++    }
++    info_report("usb-host input observer stopped: sent=%" PRIu64
++                " dropped=%" PRIu64,
++                s->input_report_sequence - s->input_report_dropped,
++                s->input_report_dropped);
++}
++
++
++static void usb_host_input_observer_emit(USBHostDevice *s, USBPacket *p,
++                                         const uint8_t *data, size_t length)
++{
++    USBHostInputReport report = { 0 };
++    uint8_t endpoint = USB_DIR_IN | p->ep->nr;
++    size_t copy_len;
++    ssize_t sent;
++    int client_fd;
++
++    if (s->input_report_fd < 0 ||
++        (s->input_report_endpoint &&
++         s->input_report_endpoint != endpoint) ||
++        usb_ep_get_type(USB_DEVICE(s), p->pid, p->ep->nr) !=
++            USB_ENDPOINT_XFER_INT) {
++        return;
++    }
++
++    copy_len = MIN(length, sizeof(report.data));
++    report.magic = cpu_to_le32(USB_HOST_INPUT_REPORT_MAGIC);
++    report.version = cpu_to_le16(USB_HOST_INPUT_REPORT_VERSION);
++    report.header_size = cpu_to_le16(USB_HOST_INPUT_REPORT_HEADER_SIZE);
++    report.timestamp_ns = cpu_to_le64(
++        qemu_clock_get_ns(QEMU_CLOCK_REALTIME));
++    report.sequence = cpu_to_le64(s->input_report_sequence++);
++    report.vendor_id = cpu_to_le16(s->ddesc.idVendor);
++    report.product_id = cpu_to_le16(s->ddesc.idProduct);
++    report.bus_num = s->bus_num;
++    report.device_addr = s->addr;
++    report.endpoint = endpoint;
++    report.length = copy_len;
++    memcpy(report.data, data, copy_len);
++
++    if (s->input_report_client_fd < 0) {
++        s->input_report_client_fd = accept4(s->input_report_fd, NULL, NULL,
++                                            SOCK_CLOEXEC | SOCK_NONBLOCK);
++    }
++    client_fd = s->input_report_client_fd;
++    if (client_fd < 0) {
++        s->input_report_dropped++;
++        return;
++    }
++
++    sent = send(client_fd, &report, sizeof(report),
++                MSG_DONTWAIT | MSG_NOSIGNAL);
++    if (sent != sizeof(report)) {
++        s->input_report_dropped++;
++        if (sent < 0) {
++            close(client_fd);
++            s->input_report_client_fd = -1;
++        }
++        return;
++    }
++}
++
++static void usb_host_input_control_ready(void *opaque);
++
++static void usb_host_input_control_init(USBHostDevice *s)
++{
++    struct sockaddr_un addr = { 0 };
++    size_t path_len;
++
++    if (!s->input_control_socket || !s->input_control_socket[0]) {
++        return;
++    }
++
++    path_len = strlen(s->input_control_socket);
++    if (path_len >= sizeof(addr.sun_path)) {
++        warn_report("usb-host input control socket path is too long: %s",
++                    s->input_control_socket);
++        return;
++    }
++    if (s->input_control_endpoint < (USB_DIR_IN | 1) ||
++        s->input_control_endpoint > (USB_DIR_IN | 15)) {
++        warn_report("usb-host input control endpoint is invalid: 0x%02x",
++                    s->input_control_endpoint);
++        return;
++    }
++    if (!s->input_control_report_length ||
++        s->input_control_report_length > USB_HOST_INPUT_REPORT_DATA_SIZE ||
++        (s->input_control_delta_bits != 8 &&
++         s->input_control_delta_bits != 12 &&
++         s->input_control_delta_bits != 16)) {
++        warn_report("usb-host input control has invalid report layout: "
++                    "length=%u bits=%u",
++                    s->input_control_report_length,
++                    s->input_control_delta_bits);
++        return;
++    }
++    if (s->input_control_delta_bits == 12) {
++        /* Packed 12-bit signed layout (high-rate dongles): X spans bytes
++         * [x, x+1] (low 8 bits plus the low nibble of x+1, sign at bit 11),
++         * Y spans [x+1, x+2] (high nibble of x+1 plus the full x+2 byte,
++         * sign at bit 11 of Y). The middle byte is shared, so Y must start
++         * exactly one byte after X. */
++        if (s->input_control_y_offset != s->input_control_x_offset + 1 ||
++            s->input_control_x_offset + 3 >
++                s->input_control_report_length) {
++            warn_report("usb-host input control has invalid packed layout: "
++                        "length=%u offsets=%u/%u",
++                        s->input_control_report_length,
++                        s->input_control_x_offset,
++                        s->input_control_y_offset);
++            return;
++        }
++    } else if (s->input_control_x_offset +
++                   (s->input_control_delta_bits / 8) >
++                   s->input_control_report_length ||
++               s->input_control_y_offset +
++                   (s->input_control_delta_bits / 8) >
++                   s->input_control_report_length ||
++               abs((int)s->input_control_x_offset -
++                   (int)s->input_control_y_offset) <
++                   (s->input_control_delta_bits / 8)) {
++        warn_report("usb-host input control has invalid report layout: "
++                    "length=%u offsets=%u/%u",
++                    s->input_control_report_length,
++                    s->input_control_x_offset,
++                    s->input_control_y_offset);
++        return;
++    }
++    uint32_t x_span = (s->input_control_delta_bits == 12) ? 3 :
++                      (s->input_control_delta_bits / 8);
++    uint32_t y_span = (s->input_control_delta_bits == 12) ? 2 :
++                      (s->input_control_delta_bits / 8);
++    if (s->input_control_wheel_offset !=
++            USB_HOST_INPUT_CONTROL_DISABLED_OFFSET &&
++        (s->input_control_wheel_offset >=
++             s->input_control_report_length ||
++         (s->input_control_wheel_offset >= s->input_control_x_offset &&
++          s->input_control_wheel_offset <
++              s->input_control_x_offset + x_span) ||
++         (s->input_control_wheel_offset >= s->input_control_y_offset &&
++          s->input_control_wheel_offset <
++              s->input_control_y_offset + y_span))) {
++        warn_report("usb-host input control wheel offset is invalid: %u",
++                    s->input_control_wheel_offset);
++        return;
++    }
++    if (s->input_control_buttons_offset >=
++            s->input_control_report_length ||
++        !s->input_control_primary_mask ||
++        (s->input_control_buttons_offset >= s->input_control_x_offset &&
++         s->input_control_buttons_offset <
++             s->input_control_x_offset + x_span) ||
++        (s->input_control_buttons_offset >= s->input_control_y_offset &&
++         s->input_control_buttons_offset <
++             s->input_control_y_offset + y_span)) {
++        warn_report("usb-host input control button layout is invalid: "
++                    "offset=%u mask=%#x",
++                    s->input_control_buttons_offset,
++                    s->input_control_primary_mask);
++        return;
++    }
++    if (!s->input_control_max_step || s->input_control_max_step > 1024) {
++        warn_report("usb-host input control max step is out of range: %u",
++                    s->input_control_max_step);
++        return;
++    }
++
++    s->input_control_fd = socket(AF_UNIX,
++                                 SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK,
++                                 0);
++    if (s->input_control_fd < 0) {
++        warn_report("usb-host input control failed to create socket: %s",
++                    strerror(errno));
++        return;
++    }
++
++    addr.sun_family = AF_UNIX;
++    memcpy(addr.sun_path, s->input_control_socket, path_len + 1);
++    if (unlink(s->input_control_socket) < 0 && errno != ENOENT) {
++        warn_report("usb-host input control failed to remove stale socket: %s",
++                    strerror(errno));
++        goto fail;
++    }
++    if (bind(s->input_control_fd, (const struct sockaddr *)&addr,
++             offsetof(struct sockaddr_un, sun_path) + path_len + 1) < 0) {
++        warn_report("usb-host input control failed to bind %s: %s",
++                    s->input_control_socket, strerror(errno));
++        goto fail;
++    }
++    if (chmod(s->input_control_socket, 0666) < 0) {
++        warn_report("usb-host input control failed to set socket mode: %s",
++                    strerror(errno));
++        goto fail_unlink;
++    }
++
++    qemu_set_fd_handler(s->input_control_fd,
++                        usb_host_input_control_ready, NULL, s);
++    info_report("usb-host input control enabled: endpoint=0x%02x "
++                "length=%u offsets=%u/%u wheel=%u buttons=%u/%#x "
++                "max-step=%u socket=%s",
++                s->input_control_endpoint,
++                s->input_control_report_length,
++                s->input_control_x_offset,
++                s->input_control_y_offset,
++                s->input_control_wheel_offset,
++                s->input_control_buttons_offset,
++                s->input_control_primary_mask,
++                s->input_control_max_step,
++                s->input_control_socket);
++    return;
++
++fail_unlink:
++    unlink(s->input_control_socket);
++fail:
++    qemu_set_fd_handler(s->input_control_fd, NULL, NULL, NULL);
++    close(s->input_control_fd);
++    s->input_control_fd = -1;
++}
++
++static void usb_host_input_control_close(USBHostDevice *s)
++{
++    if (s->input_control_fd < 0) {
++        return;
++    }
++
++    qemu_set_fd_handler(s->input_control_fd, NULL, NULL, NULL);
++    close(s->input_control_fd);
++    s->input_control_fd = -1;
++    unlink(s->input_control_socket);
++    info_report("usb-host input control stopped: received=%" PRIu64
++                " applied=%" PRIu64 " rejected=%" PRIu64
++                " expired=%" PRIu64 " synthetic=%" PRIu64
++                " wake-failures=%" PRIu64,
++                s->input_control_received,
++                s->input_control_applied,
++                s->input_control_rejected,
++                s->input_control_expired,
++                s->input_control_synthetic,
++                s->input_control_wake_failures);
++}
++
++static bool usb_host_input_control_matches(USBHostDevice *s, USBPacket *p)
++{
++    uint8_t endpoint;
++
++    if (!p || p->pid != USB_TOKEN_IN) {
++        return false;
++    }
++    endpoint = USB_DIR_IN | p->ep->nr;
++    return s->input_control_fd >= 0 &&
++           s->input_control_endpoint == endpoint &&
++           usb_ep_get_type(USB_DEVICE(s), p->pid, p->ep->nr) ==
++               USB_ENDPOINT_XFER_INT;
++}
++
++static void usb_host_input_control_expire(USBHostDevice *s, int64_t now_ns)
++{
++    if ((s->input_control_pending_x || s->input_control_pending_y) &&
++        now_ns > s->input_control_deadline_ns) {
++        s->input_control_pending_x = 0;
++        s->input_control_pending_y = 0;
++        s->input_control_deadline_ns = 0;
++        s->input_control_expired++;
++    }
++    if (s->input_control_primary_down &&
++        now_ns > s->input_control_primary_deadline_ns) {
++        s->input_control_primary_down = false;
++        s->input_control_primary_deadline_ns = 0;
++        s->input_control_pending_button_event = true;
++        s->input_control_expired++;
++    }
++}
++
++static void usb_host_input_control_receive(USBHostDevice *s, int64_t now_ns)
++{
++    USBHostInputControlCommand command;
++    int drained;
++
++    for (drained = 0; drained < USB_HOST_INPUT_CONTROL_DRAIN_LIMIT; drained++) {
++        uint64_t sequence, issued_at_ns, ttl_ns;
++        int64_t deadline_ns;
++        uint16_t ttl_ms, flags;
++        int16_t delta_x, delta_y;
++        bool had_pending;
++        ssize_t received;
++
++        received = recv(s->input_control_fd, &command, sizeof(command),
++                        MSG_DONTWAIT);
++        if (received < 0) {
++            if (errno != EAGAIN && errno != EWOULDBLOCK) {
++                s->input_control_rejected++;
++            }
++            break;
++        }
++
++        s->input_control_received++;
++        if (received != sizeof(command) ||
++            le32_to_cpu(command.magic) != USB_HOST_INPUT_CONTROL_MAGIC ||
++            le16_to_cpu(command.version) != USB_HOST_INPUT_CONTROL_VERSION ||
++            le16_to_cpu(command.command_size) != sizeof(command)) {
++            s->input_control_rejected++;
++            continue;
++        }
++
++        sequence = le64_to_cpu(command.sequence);
++        ttl_ms = le16_to_cpu(command.ttl_ms);
++        flags = le16_to_cpu(command.flags);
++        issued_at_ns = le64_to_cpu(command.issued_at_ns);
++        if (!sequence || sequence <= s->input_control_last_sequence ||
++            !ttl_ms || ttl_ms > USB_HOST_INPUT_CONTROL_MAX_TTL_MS ||
++            (flags != USB_HOST_INPUT_CONTROL_FLAG_APPLY &&
++             flags != USB_HOST_INPUT_CONTROL_FLAG_PRIMARY_DOWN &&
++             flags != USB_HOST_INPUT_CONTROL_FLAG_PRIMARY_UP) ||
++            !issued_at_ns ||
++            now_ns < 0 ||
++            (issued_at_ns > (uint64_t)now_ns &&
++             issued_at_ns - (uint64_t)now_ns >
++                 USB_HOST_INPUT_CONTROL_FUTURE_SKEW_NS)) {
++            s->input_control_rejected++;
++            continue;
++        }
++        ttl_ns = (uint64_t)ttl_ms * 1000000;
++        if (issued_at_ns > INT64_MAX - ttl_ns) {
++            s->input_control_rejected++;
++            continue;
++        }
++        deadline_ns = issued_at_ns + ttl_ns;
++        delta_x = (int16_t)le16_to_cpu(command.delta_x);
++        delta_y = (int16_t)le16_to_cpu(command.delta_y);
++        if (flags != USB_HOST_INPUT_CONTROL_FLAG_APPLY &&
++            (delta_x || delta_y)) {
++            s->input_control_rejected++;
++            continue;
++        }
++        s->input_control_last_sequence = sequence;
++        if (now_ns > deadline_ns) {
++            s->input_control_expired++;
++            continue;
++        }
++
++        if (flags == USB_HOST_INPUT_CONTROL_FLAG_PRIMARY_DOWN) {
++            s->input_control_primary_down = true;
++            s->input_control_primary_deadline_ns = deadline_ns;
++            s->input_control_pending_button_event = true;
++            continue;
++        }
++        if (flags == USB_HOST_INPUT_CONTROL_FLAG_PRIMARY_UP) {
++            s->input_control_primary_down = false;
++            s->input_control_primary_deadline_ns = 0;
++            s->input_control_pending_button_event = true;
++            continue;
++        }
++        had_pending = s->input_control_pending_x ||
++                      s->input_control_pending_y;
++        s->input_control_pending_x =
++            CLAMP((int64_t)s->input_control_pending_x + delta_x,
++                  -USB_HOST_INPUT_CONTROL_MAX_PENDING,
++                  USB_HOST_INPUT_CONTROL_MAX_PENDING);
++        s->input_control_pending_y =
++            CLAMP((int64_t)s->input_control_pending_y + delta_y,
++                  -USB_HOST_INPUT_CONTROL_MAX_PENDING,
++                  USB_HOST_INPUT_CONTROL_MAX_PENDING);
++        if (!s->input_control_pending_x && !s->input_control_pending_y) {
++            s->input_control_deadline_ns = 0;
++        } else if (!had_pending) {
++            s->input_control_deadline_ns = deadline_ns;
++        } else {
++            s->input_control_deadline_ns =
++                MIN(s->input_control_deadline_ns, deadline_ns);
++        }
++    }
++}
++
++static bool usb_host_input_control_apply(USBHostDevice *s, USBPacket *p,
++                                         uint8_t *data, size_t length)
++{
++    int32_t physical_x, physical_y, step_x, step_y;
++    int32_t combined_x, combined_y, applied_x, applied_y;
++    size_t required_length;
++    int64_t now_ns;
++    uint8_t physical_buttons;
++    bool button_event, button_changed = false;
++
++    if (!usb_host_input_control_matches(s, p)) {
++        return false;
++    }
++
++    required_length = MAX(
++        MAX(s->input_control_x_offset, s->input_control_y_offset) +
++            (s->input_control_delta_bits == 12 ? 2 :
++             s->input_control_delta_bits / 8),
++        s->input_control_buttons_offset + 1);
++    if (length < required_length) {
++        return false;
++    }
++
++    now_ns = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
++    usb_host_input_control_expire(s, now_ns);
++    usb_host_input_control_receive(s, now_ns);
++    if (!s->input_control_pending_x && !s->input_control_pending_y &&
++        !s->input_control_pending_button_event &&
++        !s->input_control_primary_down) {
++        return false;
++    }
++    button_event = s->input_control_pending_button_event;
++    s->input_control_pending_button_event = false;
++    physical_buttons = data[s->input_control_buttons_offset];
++    if (s->input_control_primary_down) {
++        data[s->input_control_buttons_offset] |=
++            s->input_control_primary_mask;
++        button_changed =
++            data[s->input_control_buttons_offset] != physical_buttons;
++    }
++
++    step_x = CLAMP(s->input_control_pending_x,
++                   -(int32_t)s->input_control_max_step,
++                   (int32_t)s->input_control_max_step);
++    step_y = CLAMP(s->input_control_pending_y,
++                   -(int32_t)s->input_control_max_step,
++                   (int32_t)s->input_control_max_step);
++    if (s->input_control_delta_bits == 12) {
++        /* Packed 12-bit signed X/Y with a shared middle byte. */
++        int32_t raw_x = data[s->input_control_x_offset] |
++                        ((data[s->input_control_x_offset + 1] & 0x0f) << 8);
++        int32_t raw_y = ((data[s->input_control_x_offset + 1] >> 4) & 0x0f) |
++                        (data[s->input_control_x_offset + 2] << 4);
++        if (raw_x & 0x800) {
++            raw_x -= 0x1000;
++        }
++        if (raw_y & 0x800) {
++            raw_y -= 0x1000;
++        }
++        physical_x = raw_x;
++        physical_y = raw_y;
++        combined_x = CLAMP(physical_x + step_x, -2048, 2047);
++        combined_y = CLAMP(physical_y + step_y, -2048, 2047);
++        applied_x = combined_x - physical_x;
++        applied_y = combined_y - physical_y;
++        data[s->input_control_x_offset] = combined_x & 0xff;
++        data[s->input_control_x_offset + 1] =
++            ((combined_x >> 8) & 0x0f) | ((combined_y & 0x0f) << 4);
++        data[s->input_control_x_offset + 2] = (combined_y >> 4) & 0xff;
++    } else if (s->input_control_delta_bits == 8) {
++        physical_x = (int8_t)data[s->input_control_x_offset];
++        physical_y = (int8_t)data[s->input_control_y_offset];
++        combined_x = CLAMP(physical_x + step_x, INT8_MIN, INT8_MAX);
++        combined_y = CLAMP(physical_y + step_y, INT8_MIN, INT8_MAX);
++        applied_x = combined_x - physical_x;
++        applied_y = combined_y - physical_y;
++        data[s->input_control_x_offset] = (uint8_t)(int8_t)combined_x;
++        data[s->input_control_y_offset] = (uint8_t)(int8_t)combined_y;
++    } else {
++        physical_x = (int16_t)lduw_le_p(data + s->input_control_x_offset);
++        physical_y = (int16_t)lduw_le_p(data + s->input_control_y_offset);
++        combined_x = CLAMP(physical_x + step_x, INT16_MIN, INT16_MAX);
++        combined_y = CLAMP(physical_y + step_y, INT16_MIN, INT16_MAX);
++        applied_x = combined_x - physical_x;
++        applied_y = combined_y - physical_y;
++        stw_le_p(data + s->input_control_x_offset, (uint16_t)combined_x);
++        stw_le_p(data + s->input_control_y_offset, (uint16_t)combined_y);
++    }
++    s->input_control_pending_x -= applied_x;
++    s->input_control_pending_y -= applied_y;
++    if (!s->input_control_pending_x && !s->input_control_pending_y) {
++        s->input_control_deadline_ns = 0;
++    }
++    if (applied_x || applied_y || button_event || button_changed) {
++        s->input_control_applied++;
++        return true;
++    }
++    return false;
++}
++
++static void usb_host_input_control_cache(USBHostDevice *s, USBPacket *p,
++                                         const uint8_t *data, size_t length)
++{
++    if (!usb_host_input_control_matches(s, p) ||
++        length < s->input_control_report_length) {
++        return;
++    }
++
++    memcpy(s->input_control_template, data,
++           s->input_control_report_length);
++    s->input_control_template_length = s->input_control_report_length;
++}
++
++static size_t usb_host_input_control_synthesize(USBHostDevice *s,
++                                                USBPacket *p,
++                                                uint8_t *data,
++                                                size_t capacity)
++{
++    size_t length = s->input_control_report_length;
++
++    if (!usb_host_input_control_matches(s, p) || capacity < length) {
++        return 0;
++    }
++
++    if (s->input_control_template_length == length) {
++        memcpy(data, s->input_control_template, length);
++    } else {
++        memset(data, 0, length);
++    }
++    if (s->input_control_delta_bits == 12) {
++        data[s->input_control_x_offset] = 0;
++        data[s->input_control_x_offset + 1] = 0;
++        data[s->input_control_x_offset + 2] = 0;
++    } else if (s->input_control_delta_bits == 8) {
++        data[s->input_control_x_offset] = 0;
++        data[s->input_control_y_offset] = 0;
++    } else {
++        stw_le_p(data + s->input_control_x_offset, 0);
++        stw_le_p(data + s->input_control_y_offset, 0);
++    }
++    if (s->input_control_wheel_offset !=
++        USB_HOST_INPUT_CONTROL_DISABLED_OFFSET) {
++        data[s->input_control_wheel_offset] = 0;
++    }
++
++    if (!usb_host_input_control_apply(s, p, data, length)) {
++        return 0;
++    }
++    s->input_control_synthetic++;
++    return length;
++}
++
++static void usb_host_input_control_kick(USBHostDevice *s)
++{
++    USBHostRequest *r;
++    int rc;
++
++    usb_host_input_control_expire(
++        s, qemu_clock_get_ns(QEMU_CLOCK_REALTIME));
++    if (!s->input_control_pending_x && !s->input_control_pending_y &&
++        !s->input_control_pending_button_event) {
++        return;
++    }
++
++    QTAILQ_FOREACH(r, &s->requests, next) {
++        if (!r->in || r->input_control_inject ||
++            !usb_host_input_control_matches(s, r->p)) {
++            continue;
++        }
++        r->input_control_inject = true;
++        rc = libusb_cancel_transfer(r->xfer);
++        if (rc != 0) {
++            r->input_control_inject = false;
++            s->input_control_wake_failures++;
++        }
++        return;
++    }
++}
++
++static void usb_host_input_control_ready(void *opaque)
++{
++    USBHostDevice *s = opaque;
++    int64_t now_ns;
++
++    if (s->input_control_fd < 0) {
++        return;
++    }
++    now_ns = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
++    usb_host_input_control_expire(s, now_ns);
++    usb_host_input_control_receive(s, now_ns);
++    usb_host_input_control_kick(s);
++}
++#else
++static void usb_host_input_observer_init(USBHostDevice *s) { }
++static void usb_host_input_observer_close(USBHostDevice *s) { }
++static void usb_host_input_observer_emit(USBHostDevice *s, USBPacket *p,
++                                         const uint8_t *data, size_t length) { }
++static void usb_host_input_control_init(USBHostDevice *s) { }
++static void usb_host_input_control_close(USBHostDevice *s) { }
++static bool usb_host_input_control_apply(USBHostDevice *s, USBPacket *p,
++                                         uint8_t *data, size_t length)
++{
++    return false;
++}
++static void usb_host_input_control_cache(USBHostDevice *s, USBPacket *p,
++                                         const uint8_t *data, size_t length) { }
++static size_t usb_host_input_control_synthesize(USBHostDevice *s,
++                                                USBPacket *p,
++                                                uint8_t *data,
++                                                size_t capacity)
++{
++    return 0;
++}
++static void usb_host_input_control_kick(USBHostDevice *s) { }
++#endif
++
+ /* ------------------------------------------------------------------------ */
+ 
+ #ifndef LIBUSB_LOG_LEVEL_WARNING /* older libusb didn't define these */
+@@ -477,14 +1219,44 @@ static void LIBUSB_CALL usb_host_req_complete_data(struct libusb_transfer *xfer)
+     USBHostRequest *r = xfer->user_data;
+     USBHostDevice  *s = r->host;
+     bool disconnect = (xfer->status == LIBUSB_TRANSFER_NO_DEVICE);
++    size_t synthetic_length;
++    int rc;
+ 
+     if (r->p == NULL) {
+         goto out; /* request was canceled */
+     }
+ 
+-    r->p->status = status_map[xfer->status];
+-    if (r->in && xfer->actual_length) {
+-        usb_packet_copy(r->p, r->buffer, xfer->actual_length);
++    if (r->in && r->input_control_inject &&
++        xfer->status == LIBUSB_TRANSFER_CANCELLED) {
++        synthetic_length = usb_host_input_control_synthesize(
++            s, r->p, r->buffer, r->p->iov.size);
++        if (!synthetic_length) {
++            r->input_control_inject = false;
++            rc = libusb_submit_transfer(xfer);
++            if (rc == 0) {
++                return;
++            }
++            disconnect = rc == LIBUSB_ERROR_NO_DEVICE;
++            r->p->status = disconnect ? USB_RET_NODEV : USB_RET_IOERROR;
++        } else {
++            r->p->status = USB_RET_SUCCESS;
++            usb_host_input_observer_emit(s, r->p, r->buffer,
++                                         synthetic_length);
++            usb_packet_copy(r->p, r->buffer, synthetic_length);
++        }
++    } else {
++        r->p->status = status_map[xfer->status];
++        if (r->in && xfer->actual_length) {
++            if (xfer->status == LIBUSB_TRANSFER_COMPLETED) {
++                usb_host_input_control_cache(s, r->p, r->buffer,
++                                             xfer->actual_length);
++                usb_host_input_control_apply(s, r->p, r->buffer,
++                                             xfer->actual_length);
++                usb_host_input_observer_emit(s, r->p, r->buffer,
++                                             xfer->actual_length);
++            }
++            usb_packet_copy(r->p, r->buffer, xfer->actual_length);
++        }
+     }
+     trace_usb_host_req_complete(s->bus_num, s->addr, r->p,
+                                 r->p->status, r->p->actual_length);
+@@ -1255,6 +2027,8 @@ static void usb_host_realize(USBDevice *udev, Error **errp)
+         usb_host_auto_check(NULL);
+     }
+ 
++    usb_host_input_observer_init(s);
++    usb_host_input_control_init(s);
+     s->exit.notify = usb_host_exit_notifier;
+     qemu_add_exit_notifier(&s->exit);
+ }
+@@ -1264,6 +2038,12 @@ static void usb_host_instance_init(Object *obj)
+     USBDevice *udev = USB_DEVICE(obj);
+     USBHostDevice *s = USB_HOST_DEVICE(udev);
+ 
++#ifdef CONFIG_LINUX
++    s->input_report_fd = -1;
++    s->input_report_client_fd = -1;
++    s->input_control_fd = -1;
++#endif
++
+     device_add_bootindex_property(obj, &s->bootindex,
+                                   "bootindex", NULL,
+                                   &udev->qdev);
+@@ -1273,6 +2053,8 @@ static void usb_host_unrealize(USBDevice *udev)
+ {
+     USBHostDevice *s = USB_HOST_DEVICE(udev);
+ 
++    usb_host_input_control_close(s);
++    usb_host_input_observer_close(s);
+     qemu_remove_exit_notifier(&s->exit);
+     if (s->needs_autoscan) {
+         QTAILQ_REMOVE(&hostdevs, s, next);
+@@ -1586,6 +2368,7 @@ static void usb_host_handle_control(USBDevice *udev, USBPacket *p,
+     }
+ 
+     p->status = USB_RET_ASYNC;
++    usb_host_input_control_kick(s);
+ }
+ 
+ static void usb_host_handle_data(USBDevice *udev, USBPacket *p)
+@@ -1839,6 +2622,50 @@ static const Property usb_host_dev_properties[] = {
+                     USB_HOST_OPT_PIPELINE, true),
+     DEFINE_PROP_BOOL("suppress-remote-wake", USBHostDevice,
+                      suppress_remote_wake, true),
++#ifdef CONFIG_LINUX
++    DEFINE_PROP_STRING("input-report-socket", USBHostDevice,
++                       input_report_socket),
++    DEFINE_PROP_UINT8("input-report-endpoint", USBHostDevice,
++                      input_report_endpoint, 0),
++    DEFINE_PROP_STRING("input-control-socket", USBHostDevice,
++                       input_control_socket),
++    DEFINE_PROP_UINT8("input-control-endpoint", USBHostDevice,
++                      input_control_endpoint, USB_DIR_IN | 1),
++    DEFINE_PROP_UINT8("input-control-x-offset", USBHostDevice,
++                      input_control_x_offset, 2),
++    DEFINE_PROP_UINT8("input-control-y-offset", USBHostDevice,
++                      input_control_y_offset, 4),
++    DEFINE_PROP_UINT8("input-control-wheel-offset", USBHostDevice,
++                      input_control_wheel_offset, 1),
++    DEFINE_PROP_UINT8("input-control-buttons-offset", USBHostDevice,
++                      input_control_buttons_offset, 0),
++    DEFINE_PROP_UINT8("input-control-primary-mask", USBHostDevice,
++                      input_control_primary_mask, 1),
++    DEFINE_PROP_UINT8("input-control-report-length", USBHostDevice,
++                      input_control_report_length, 8),
++    DEFINE_PROP_UINT8("input-control-delta-bits", USBHostDevice,
++                      input_control_delta_bits, 16),
++    DEFINE_PROP_UINT16("input-control-max-step", USBHostDevice,
++                       input_control_max_step, 32),
++    DEFINE_PROP_INT32("input-control-pending-x", USBHostDevice,
++                      input_control_pending_x, 0),
++    DEFINE_PROP_INT32("input-control-pending-y", USBHostDevice,
++                      input_control_pending_y, 0),
++    DEFINE_PROP_UINT64("input-control-last-sequence", USBHostDevice,
++                       input_control_last_sequence, 0),
++    DEFINE_PROP_UINT64("input-control-received", USBHostDevice,
++                       input_control_received, 0),
++    DEFINE_PROP_UINT64("input-control-applied", USBHostDevice,
++                       input_control_applied, 0),
++    DEFINE_PROP_UINT64("input-control-rejected", USBHostDevice,
++                       input_control_rejected, 0),
++    DEFINE_PROP_UINT64("input-control-expired", USBHostDevice,
++                       input_control_expired, 0),
++    DEFINE_PROP_UINT64("input-control-synthetic", USBHostDevice,
++                       input_control_synthetic, 0),
++    DEFINE_PROP_UINT64("input-control-wake-failures", USBHostDevice,
++                       input_control_wake_failures, 0),
++#endif
+ };
+ 
+ static void usb_host_class_initfn(ObjectClass *klass, const void *data)
+-- 
+2.56.1
+

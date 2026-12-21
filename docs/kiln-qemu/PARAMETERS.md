@@ -27,3 +27,22 @@
   - `x-id-device=0xXXXX`
   - `x-id-subvendor=0xXXXX`（Type 0 写入 `0x2C`；Type 1 PCIe 桥写入 `PCI_CAP_ID_SSVID + 4`）
   - `x-id-subdevice=0xXXXX`（Type 0 写入 `0x2E`；Type 1 PCIe 桥写入 `PCI_CAP_ID_SSVID + 6`）
+
+## 4. USB 透传输入观测与控制桥接（补丁 0005，仅 Linux）
+
+均挂载在 `-device usb-host,...` 上，未设置套接字路径时默认完全关闭：
+
+- **输入报告观测（`AF_UNIX SOCK_STREAM` 服务端）**：
+  - `input-report-socket=<path>`：监听并向连接的观测客户端推送 96 字节二进制输入报告帧（32 字节 `RFI1` 头 + 64 字节报告数据）。
+  - `input-report-endpoint=<0|0x81..0x8f>`：过滤观测的 USB IN 端点，`0` 表示全部端点（默认 `0`）。
+- **输入控制桥接（`AF_UNIX SOCK_DGRAM`）**：
+  - `input-control-socket=<path>`：接收 32 字节 `RFC1` v2 控制指令并叠加/合成鼠标位移与主按键事件。
+  - `input-control-endpoint=<0x81..0x8f>`：目标 USB IN 端点（默认 `0x81`）。
+  - `input-control-report-length=<1..64>`：HID 输入报告字节长度（默认 `8`）。
+  - `input-control-delta-bits=<8|12|16>`：X/Y 相对位移位宽；`12` 表示紧凑 12-bit 有符号共享中间字节布局（默认 `16`）。
+  - `input-control-x-offset` / `input-control-y-offset`：X/Y 位移在报告中的字节偏移（默认 `2` / `4`；`12-bit` 紧凑布局下要求 `y = x + 1`）。
+  - `input-control-wheel-offset`：滚轮字节偏移，`255` 表示禁用（默认 `1`）。
+  - `input-control-buttons-offset` / `input-control-primary-mask`：按键字节偏移与主按键位掩码（默认 `0` / `1`）。
+  - `input-control-max-step=<1..1024>`：单次报告最大叠加步长（默认 `32`）。
+- **QOM 运行态统计属性（只读/监控）**：
+  - `input-control-pending-x`、`input-control-pending-y`、`input-control-last-sequence`、`input-control-received`、`input-control-applied`、`input-control-rejected`、`input-control-expired`、`input-control-synthetic`、`input-control-wake-failures`。
