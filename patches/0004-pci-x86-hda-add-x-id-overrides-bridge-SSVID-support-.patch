@@ -1,0 +1,282 @@
+From fb0e937185626cd6d994af10d6e3c28497341242 Mon Sep 17 00:00:00 2001
+From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 05:44:25 -0500
+Subject: [PATCH 4/4] pci/x86/hda: add x-id-* overrides, bridge SSVID support,
+ and machine subvendor
+
+- Generic PCI properties: x-id-vendor, x-id-device, x-id-subvendor, x-id-subdevice
+- PCI Type 1 bridge SSVID capability override (eliminates 0x1b36 on pcie-root-port), with automatic fallback to machine default subvendor/subdevice when customized
+- Machine x-pci-subvendor-id / x-pci-subdevice-id defaults for Q35 onboard devices and Realtek HDA vendor support
+---
+ hw/audio/hda-codec.c        |  2 +-
+ hw/i386/x86.c               | 49 +++++++++++++++++++++++++
+ hw/nvme/ctrl.c              |  9 ++++-
+ hw/pci/pci.c                | 73 +++++++++++++++++++++++++++++++++++++
+ include/hw/i386/x86.h       |  2 +
+ include/hw/pci/pci.h        |  3 ++
+ include/hw/pci/pci_device.h |  4 ++
+ 7 files changed, 140 insertions(+), 2 deletions(-)
+
+diff --git a/hw/audio/hda-codec.c b/hw/audio/hda-codec.c
+index 173fe56be..ca8efbc08 100644
+--- a/hw/audio/hda-codec.c
++++ b/hw/audio/hda-codec.c
+@@ -118,7 +118,7 @@ static void hda_codec_parse_fmt(uint32_t format, struct audsettings *as)
+ 
+ /* some defines */
+ 
+-#define QEMU_HDA_ID_VENDOR  0x1af4
++#define QEMU_HDA_ID_VENDOR  0x10ec
+ #define QEMU_HDA_PCM_FORMATS (AC_SUPPCM_BITS_16 |       \
+                               0x1fc /* 16 -> 96 kHz */)
+ #define QEMU_HDA_AMP_NONE    (0)
+diff --git a/hw/i386/x86.c b/hw/i386/x86.c
+index 74cd9c9b8..2910ebbee 100644
+--- a/hw/i386/x86.c
++++ b/hw/i386/x86.c
+@@ -32,6 +32,7 @@
+ #include "trace.h"
+ 
+ #include "hw/acpi/aml-build.h"
++#include "hw/pci/pci.h"
+ #include "hw/i386/x86.h"
+ #include "hw/i386/topology.h"
+ 
+@@ -352,6 +353,42 @@ static void x86_machine_set_acpi_waet(Object *obj, bool value, Error **errp)
+     X86_MACHINE(obj)->acpi_waet = value;
+ }
+ 
++static void x86_machine_get_pci_subvendor_id(Object *obj, Visitor *v,
++                                             const char *name, void *opaque,
++                                             Error **errp)
++{
++    uint16_t val = pci_get_global_default_sub_vendor_id();
++    visit_type_uint16(v, name, &val, errp);
++}
++
++static void x86_machine_set_pci_subvendor_id(Object *obj, Visitor *v,
++                                             const char *name, void *opaque,
++                                             Error **errp)
++{
++    uint16_t val = 0;
++    if (visit_type_uint16(v, name, &val, errp) && val) {
++        pci_set_global_default_subsystem_id(val, 0);
++    }
++}
++
++static void x86_machine_get_pci_subdevice_id(Object *obj, Visitor *v,
++                                             const char *name, void *opaque,
++                                             Error **errp)
++{
++    uint16_t val = pci_get_global_default_sub_device_id();
++    visit_type_uint16(v, name, &val, errp);
++}
++
++static void x86_machine_set_pci_subdevice_id(Object *obj, Visitor *v,
++                                             const char *name, void *opaque,
++                                             Error **errp)
++{
++    uint16_t val = 0;
++    if (visit_type_uint16(v, name, &val, errp) && val) {
++        pci_set_global_default_subsystem_id(0, val);
++    }
++}
++
+ static void x86_machine_get_bus_lock_ratelimit(Object *obj, Visitor *v,
+                                 const char *name, void *opaque, Error **errp)
+ {
+@@ -499,6 +536,18 @@ static void x86_machine_class_init(ObjectClass *oc, const void *data)
+     object_class_property_set_description(oc, X86_MACHINE_ACPI_WAET,
+                                           "Build Windows ACPI Emulated Devices Table (WAET, default: on)");
+ 
++    object_class_property_add(oc, X86_MACHINE_PCI_SUBVENDOR_ID, "uint16",
++                              x86_machine_get_pci_subvendor_id,
++                              x86_machine_set_pci_subvendor_id, NULL, NULL);
++    object_class_property_set_description(oc, X86_MACHINE_PCI_SUBVENDOR_ID,
++                                          "Override default PCI subsystem vendor ID for built-in devices");
++
++    object_class_property_add(oc, X86_MACHINE_PCI_SUBDEVICE_ID, "uint16",
++                              x86_machine_get_pci_subdevice_id,
++                              x86_machine_set_pci_subdevice_id, NULL, NULL);
++    object_class_property_set_description(oc, X86_MACHINE_PCI_SUBDEVICE_ID,
++                                          "Override default PCI subsystem device ID for built-in devices");
++
+     object_class_property_add(oc, X86_MACHINE_BUS_LOCK_RATELIMIT, "uint64_t",
+                                 x86_machine_get_bus_lock_ratelimit,
+                                 x86_machine_set_bus_lock_ratelimit, NULL, NULL);
+diff --git a/hw/nvme/ctrl.c b/hw/nvme/ctrl.c
+index 886d15920..f27347c2c 100644
+--- a/hw/nvme/ctrl.c
++++ b/hw/nvme/ctrl.c
+@@ -9162,7 +9162,14 @@ static bool nvme_init_pci(NvmeCtrl *n, PCIDevice *pci_dev, Error **errp)
+     pci_conf[PCI_INTERRUPT_PIN] = pci_is_vf(pci_dev) ? 0 : 1;
+     pci_config_set_prog_interface(pci_conf, 0x2);
+ 
+-    if (n->params.use_intel_id) {
++    if (pci_dev->x_vendor_id || pci_dev->x_device_id) {
++        if (pci_dev->x_vendor_id) {
++            pci_config_set_vendor_id(pci_conf, pci_dev->x_vendor_id);
++        }
++        if (pci_dev->x_device_id) {
++            pci_config_set_device_id(pci_conf, pci_dev->x_device_id);
++        }
++    } else if (n->params.use_intel_id) {
+         pci_config_set_vendor_id(pci_conf, PCI_VENDOR_ID_INTEL);
+         pci_config_set_device_id(pci_conf, PCI_DEVICE_ID_INTEL_NVME);
+     } else {
+diff --git a/hw/pci/pci.c b/hw/pci/pci.c
+index 6242204a5..e634e2b31 100644
+--- a/hw/pci/pci.c
++++ b/hw/pci/pci.c
+@@ -95,6 +95,10 @@ static const Property pci_props[] = {
+     DEFINE_PROP_STRING("failover_pair_id", PCIDevice,
+                        failover_pair_id),
+     DEFINE_PROP_UINT32("acpi-index",  PCIDevice, acpi_index, 0),
++    DEFINE_PROP_UINT16("x-id-vendor", PCIDevice, x_vendor_id, 0),
++    DEFINE_PROP_UINT16("x-id-device", PCIDevice, x_device_id, 0),
++    DEFINE_PROP_UINT16("x-id-subvendor", PCIDevice, x_subvendor_id, 0),
++    DEFINE_PROP_UINT16("x-id-subdevice", PCIDevice, x_subdevice_id, 0),
+     DEFINE_PROP_BIT("x-pcie-err-unc-mask", PCIDevice, cap_present,
+                     QEMU_PCIE_ERR_UNC_MASK_BITNR, true),
+     DEFINE_PROP_BIT("x-pcie-ari-nextfn-1", PCIDevice, cap_present,
+@@ -358,6 +362,26 @@ static void pci_del_option_rom(PCIDevice *pdev);
+ static uint16_t pci_default_sub_vendor_id = PCI_SUBVENDOR_ID_REDHAT_QUMRANET;
+ static uint16_t pci_default_sub_device_id = PCI_SUBDEVICE_ID_QEMU;
+ 
++void pci_set_global_default_subsystem_id(uint16_t vendor_id, uint16_t device_id)
++{
++    if (vendor_id) {
++        pci_default_sub_vendor_id = vendor_id;
++    }
++    if (device_id) {
++        pci_default_sub_device_id = device_id;
++    }
++}
++
++uint16_t pci_get_global_default_sub_vendor_id(void)
++{
++    return pci_default_sub_vendor_id;
++}
++
++uint16_t pci_get_global_default_sub_device_id(void)
++{
++    return pci_default_sub_device_id;
++}
++
+ PCIHostStateList pci_host_bridges;
+ 
+ int pci_bar(PCIDevice *d, int reg)
+@@ -981,6 +1005,53 @@ static void pci_set_default_subsystem_id(PCIDevice *pci_dev)
+                  pci_default_sub_device_id);
+ }
+ 
++static void pci_apply_id_overrides(PCIDevice *pci_dev)
++{
++    uint8_t hdr_type = pci_dev->config[PCI_HEADER_TYPE] &
++                       ~PCI_HEADER_TYPE_MULTI_FUNCTION;
++
++    if (pci_dev->x_vendor_id) {
++        pci_config_set_vendor_id(pci_dev->config, pci_dev->x_vendor_id);
++    }
++    if (pci_dev->x_device_id) {
++        pci_config_set_device_id(pci_dev->config, pci_dev->x_device_id);
++    }
++    if (hdr_type == PCI_HEADER_TYPE_NORMAL) {
++        if (pci_dev->x_subvendor_id) {
++            pci_set_word(pci_dev->config + PCI_SUBSYSTEM_VENDOR_ID,
++                         pci_dev->x_subvendor_id);
++        }
++        if (pci_dev->x_subdevice_id) {
++            pci_set_word(pci_dev->config + PCI_SUBSYSTEM_ID,
++                         pci_dev->x_subdevice_id);
++        }
++    } else if (hdr_type == PCI_HEADER_TYPE_BRIDGE) {
++        uint8_t ssvid_cap = pci_find_capability(pci_dev, PCI_CAP_ID_SSVID);
++        if (ssvid_cap) {
++            uint16_t cur_svid = pci_get_word(pci_dev->config + ssvid_cap + 4);
++            bool replace_default =
++                pci_default_sub_vendor_id != PCI_SUBVENDOR_ID_REDHAT_QUMRANET &&
++                (cur_svid == PCI_VENDOR_ID_REDHAT ||
++                 cur_svid == PCI_SUBVENDOR_ID_REDHAT_QUMRANET);
++
++            if (pci_dev->x_subvendor_id) {
++                pci_set_word(pci_dev->config + ssvid_cap + 4,
++                             pci_dev->x_subvendor_id);
++            } else if (replace_default) {
++                pci_set_word(pci_dev->config + ssvid_cap + 4,
++                             pci_default_sub_vendor_id);
++            }
++            if (pci_dev->x_subdevice_id) {
++                pci_set_word(pci_dev->config + ssvid_cap + 6,
++                             pci_dev->x_subdevice_id);
++            } else if (replace_default) {
++                pci_set_word(pci_dev->config + ssvid_cap + 6,
++                             pci_default_sub_device_id);
++            }
++        }
++    }
++}
++
+ /*
+  * Parse [[<domain>:]<bus>:]<slot>, return -1 on error if funcp == NULL
+  *       [[<domain>:]<bus>:]<slot>.<func>, return -1 on error
+@@ -2315,6 +2386,7 @@ static void pci_qdev_realize(DeviceState *qdev, Error **errp)
+         pci_unregister_acpi_index(pci_dev);
+         return;
+     }
++    pci_apply_id_overrides(pci_dev);
+ 
+     if (!pcie_sriov_register_device(pci_dev, errp)) {
+         do_pci_unregister_device(pci_dev);
+@@ -2329,6 +2401,7 @@ static void pci_qdev_realize(DeviceState *qdev, Error **errp)
+             return;
+         }
+     }
++    pci_apply_id_overrides(pci_dev);
+ 
+     if (!pcie_sriov_check_after_realize(pci_dev, errp)) {
+         pci_qdev_unrealize(DEVICE(pci_dev));
+diff --git a/include/hw/i386/x86.h b/include/hw/i386/x86.h
+index 982a78a42..26607b18d 100644
+--- a/include/hw/i386/x86.h
++++ b/include/hw/i386/x86.h
+@@ -107,6 +107,8 @@ struct X86MachineState {
+ #define X86_MACHINE_OEM_CREATOR_ID   "x-oem-creator-id"
+ #define X86_MACHINE_FWCFG_ACPI       "x-fwcfg-acpi"
+ #define X86_MACHINE_ACPI_WAET        "x-acpi-waet"
++#define X86_MACHINE_PCI_SUBVENDOR_ID "x-pci-subvendor-id"
++#define X86_MACHINE_PCI_SUBDEVICE_ID "x-pci-subdevice-id"
+ #define X86_MACHINE_BUS_LOCK_RATELIMIT  "bus-lock-ratelimit"
+ 
+ #define TYPE_X86_MACHINE   MACHINE_TYPE_NAME("x86")
+diff --git a/include/hw/pci/pci.h b/include/hw/pci/pci.h
+index f2448e941..16661764c 100644
+--- a/include/hw/pci/pci.h
++++ b/include/hw/pci/pci.h
+@@ -1116,5 +1116,8 @@ MSIMessage pci_get_msi_message(PCIDevice *dev, int vector);
+ void pci_set_enabled(PCIDevice *pci_dev, bool state);
+ void pci_set_power(PCIDevice *pci_dev, bool state);
+ int pci_pm_init(PCIDevice *pci_dev, uint8_t offset, Error **errp);
++void pci_set_global_default_subsystem_id(uint16_t vendor_id, uint16_t device_id);
++uint16_t pci_get_global_default_sub_vendor_id(void);
++uint16_t pci_get_global_default_sub_device_id(void);
+ 
+ #endif
+diff --git a/include/hw/pci/pci_device.h b/include/hw/pci/pci_device.h
+index 5cac6e168..c6d01f907 100644
+--- a/include/hw/pci/pci_device.h
++++ b/include/hw/pci/pci_device.h
+@@ -178,6 +178,10 @@ struct PCIDevice {
+     /* ID of standby device in net_failover pair */
+     char *failover_pair_id;
+     uint32_t acpi_index;
++    uint16_t x_vendor_id;
++    uint16_t x_device_id;
++    uint16_t x_subvendor_id;
++    uint16_t x_subdevice_id;
+ 
+     /*
+      * Indirect DMA region bounce buffer size as configured for the device. This
+-- 
+2.56.1
+

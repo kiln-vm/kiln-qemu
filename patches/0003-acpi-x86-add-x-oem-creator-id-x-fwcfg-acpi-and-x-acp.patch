@@ -1,0 +1,215 @@
+From 29bae7377fff5bc556960731c83e7e07342cb7e4 Mon Sep 17 00:00:00 2001
+From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 05:43:32 -0500
+Subject: [PATCH 3/4] acpi/x86: add x-oem-creator-id, x-fwcfg-acpi, and
+ x-acpi-waet properties
+
+- x-oem-creator-id: override ACPI SDT 4-byte Creator ID (default: BXPC)
+- x-fwcfg-acpi: toggle fw_cfg (QEMU0002) DSDT node (default: on)
+- x-acpi-waet: toggle Windows ACPI Emulated Devices Table (WAET, default: on)
+---
+ hw/acpi/aml-build.c         | 16 ++++++++-
+ hw/i386/acpi-build.c        | 10 +++---
+ hw/i386/x86.c               | 65 +++++++++++++++++++++++++++++++++++++
+ include/hw/acpi/aml-build.h |  1 +
+ include/hw/i386/x86.h       |  6 ++++
+ 5 files changed, 93 insertions(+), 5 deletions(-)
+
+diff --git a/hw/acpi/aml-build.c b/hw/acpi/aml-build.c
+index 990abc64c..92318c82c 100644
+--- a/hw/acpi/aml-build.c
++++ b/hw/acpi/aml-build.c
+@@ -1735,6 +1735,20 @@ Aml *aml_object_type(Aml *object)
+     return var;
+ }
+ 
++static char acpi_creator_id[4] = { 'B', 'X', 'P', 'C' };
++
++void acpi_set_creator_id(const char *id)
++{
++    size_t len = id ? strlen(id) : 0;
++    memset(acpi_creator_id, ' ', sizeof(acpi_creator_id));
++    if (len > 4) {
++        len = 4;
++    }
++    if (len > 0) {
++        memcpy(acpi_creator_id, id, len);
++    }
++}
++
+ void acpi_table_begin(AcpiTable *desc, GArray *array)
+ {
+ 
+@@ -1758,7 +1772,7 @@ void acpi_table_begin(AcpiTable *desc, GArray *array)
+     /* OEM Table ID */
+     build_append_padded_str(array, desc->oem_table_id, 8, '\0');
+     build_append_int_noprefix(array, 1, 4); /* OEM Revision */
+-    g_array_append_vals(array, ACPI_BUILD_APPNAME8, 4); /* Creator ID */
++    g_array_append_vals(array, acpi_creator_id, 4); /* Creator ID */
+     build_append_int_noprefix(array, 1, 4); /* Creator Revision */
+ }
+ 
+diff --git a/hw/i386/acpi-build.c b/hw/i386/acpi-build.c
+index 8837b6968..3616ae763 100644
+--- a/hw/i386/acpi-build.c
++++ b/hw/i386/acpi-build.c
+@@ -1188,8 +1188,8 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
+     aml_append(scope, aml_name_decl("_S5", pkg));
+     aml_append(dsdt, scope);
+ 
+-    /* create fw_cfg node, unconditionally */
+-    {
++    /* create fw_cfg node unless disabled via x-fwcfg-acpi=off */
++    if (x86ms->fwcfg_acpi) {
+         scope = aml_scope("\\_SB.PCI0");
+         fw_cfg_add_acpi_dsdt(scope, x86ms->fw_cfg);
+         aml_append(dsdt, scope);
+@@ -2168,8 +2168,10 @@ void acpi_build(AcpiBuildTables *tables, MachineState *machine)
+                        x86ms->oem_id, x86ms->oem_table_id, &pcms->cxl_devices_state);
+     }
+ 
+-    acpi_add_table(table_offsets, tables_blob);
+-    build_waet(tables_blob, tables->linker, x86ms->oem_id, x86ms->oem_table_id);
++    if (x86ms->acpi_waet) {
++        acpi_add_table(table_offsets, tables_blob);
++        build_waet(tables_blob, tables->linker, x86ms->oem_id, x86ms->oem_table_id);
++    }
+ 
+     if (pcms->wdat_enabled == true) {
+         g_assert(pm.tco_io_base);
+diff --git a/hw/i386/x86.c b/hw/i386/x86.c
+index dc7f0d56b..74cd9c9b8 100644
+--- a/hw/i386/x86.c
++++ b/hw/i386/x86.c
+@@ -309,6 +309,49 @@ static void x86_machine_set_oem_table_id(Object *obj, const char *value,
+     strncpy(x86ms->oem_table_id, value, 8);
+ }
+ 
++static char *x86_machine_get_oem_creator_id(Object *obj, Error **errp)
++{
++    X86MachineState *x86ms = X86_MACHINE(obj);
++    return g_strdup(x86ms->oem_creator_id);
++}
++
++static void x86_machine_set_oem_creator_id(Object *obj, const char *value,
++                                           Error **errp)
++{
++    X86MachineState *x86ms = X86_MACHINE(obj);
++    size_t len = strlen(value);
++
++    if (len > 4) {
++        error_setg(errp,
++                   "User specified "X86_MACHINE_OEM_CREATOR_ID
++                   " value is bigger than 4 bytes in size");
++        return;
++    }
++    g_free(x86ms->oem_creator_id);
++    x86ms->oem_creator_id = g_strndup(value, 4);
++    acpi_set_creator_id(value);
++}
++
++static bool x86_machine_get_fwcfg_acpi(Object *obj, Error **errp)
++{
++    return X86_MACHINE(obj)->fwcfg_acpi;
++}
++
++static void x86_machine_set_fwcfg_acpi(Object *obj, bool value, Error **errp)
++{
++    X86_MACHINE(obj)->fwcfg_acpi = value;
++}
++
++static bool x86_machine_get_acpi_waet(Object *obj, Error **errp)
++{
++    return X86_MACHINE(obj)->acpi_waet;
++}
++
++static void x86_machine_set_acpi_waet(Object *obj, bool value, Error **errp)
++{
++    X86_MACHINE(obj)->acpi_waet = value;
++}
++
+ static void x86_machine_get_bus_lock_ratelimit(Object *obj, Visitor *v,
+                                 const char *name, void *opaque, Error **errp)
+ {
+@@ -368,6 +411,9 @@ static void x86_machine_initfn(Object *obj)
+     x86ms->pci_irq_mask = ACPI_BUILD_PCI_IRQS;
+     x86ms->oem_id = g_strndup(ACPI_BUILD_APPNAME6, 6);
+     x86ms->oem_table_id = g_strndup(ACPI_BUILD_APPNAME8, 8);
++    x86ms->oem_creator_id = g_strndup(ACPI_BUILD_APPNAME8, 4);
++    x86ms->fwcfg_acpi = true;
++    x86ms->acpi_waet = true;
+     x86ms->bus_lock_ratelimit = 0;
+     x86ms->above_4g_mem_start = 4 * GiB;
+ }
+@@ -378,6 +424,7 @@ static void x86_machine_finalize(Object *obj)
+ 
+     g_free(x86ms->oem_id);
+     g_free(x86ms->oem_table_id);
++    g_free(x86ms->oem_creator_id);
+ }
+ 
+ static void x86_machine_class_init(ObjectClass *oc, const void *data)
+@@ -434,6 +481,24 @@ static void x86_machine_class_init(ObjectClass *oc, const void *data)
+                                           "in ACPI table header."
+                                           "The string may be up to 8 bytes in size");
+ 
++    object_class_property_add_str(oc, X86_MACHINE_OEM_CREATOR_ID,
++                                  x86_machine_get_oem_creator_id,
++                                  x86_machine_set_oem_creator_id);
++    object_class_property_set_description(oc, X86_MACHINE_OEM_CREATOR_ID,
++                                          "Override ACPI table header Creator ID (up to 4 bytes)");
++
++    object_class_property_add_bool(oc, X86_MACHINE_FWCFG_ACPI,
++                                   x86_machine_get_fwcfg_acpi,
++                                   x86_machine_set_fwcfg_acpi);
++    object_class_property_set_description(oc, X86_MACHINE_FWCFG_ACPI,
++                                          "Expose fw_cfg (QEMU0002) ACPI DSDT device (default: on)");
++
++    object_class_property_add_bool(oc, X86_MACHINE_ACPI_WAET,
++                                   x86_machine_get_acpi_waet,
++                                   x86_machine_set_acpi_waet);
++    object_class_property_set_description(oc, X86_MACHINE_ACPI_WAET,
++                                          "Build Windows ACPI Emulated Devices Table (WAET, default: on)");
++
+     object_class_property_add(oc, X86_MACHINE_BUS_LOCK_RATELIMIT, "uint64_t",
+                                 x86_machine_get_bus_lock_ratelimit,
+                                 x86_machine_set_bus_lock_ratelimit, NULL, NULL);
+diff --git a/include/hw/acpi/aml-build.h b/include/hw/acpi/aml-build.h
+index eaff025d2..6ec4d2150 100644
+--- a/include/hw/acpi/aml-build.h
++++ b/include/hw/acpi/aml-build.h
+@@ -7,6 +7,7 @@
+ 
+ #define ACPI_BUILD_APPNAME6 "BOCHS "
+ #define ACPI_BUILD_APPNAME8 "BXPC    "
++void acpi_set_creator_id(const char *id);
+ 
+ #define ACPI_BUILD_TABLE_FILE "etc/acpi/tables"
+ #define ACPI_BUILD_RSDP_FILE "etc/acpi/rsdp"
+diff --git a/include/hw/i386/x86.h b/include/hw/i386/x86.h
+index 71fe6b5e1..982a78a42 100644
+--- a/include/hw/i386/x86.h
++++ b/include/hw/i386/x86.h
+@@ -79,6 +79,9 @@ struct X86MachineState {
+ 
+     char *oem_id;
+     char *oem_table_id;
++    char *oem_creator_id;
++    bool fwcfg_acpi;
++    bool acpi_waet;
+     /*
+      * Address space used by IOAPIC device. All IOAPIC interrupts
+      * will be translated to MSI messages in the address space.
+@@ -101,6 +104,9 @@ struct X86MachineState {
+ #define X86_MACHINE_PIC              "pic"
+ #define X86_MACHINE_OEM_ID           "x-oem-id"
+ #define X86_MACHINE_OEM_TABLE_ID     "x-oem-table-id"
++#define X86_MACHINE_OEM_CREATOR_ID   "x-oem-creator-id"
++#define X86_MACHINE_FWCFG_ACPI       "x-fwcfg-acpi"
++#define X86_MACHINE_ACPI_WAET        "x-acpi-waet"
+ #define X86_MACHINE_BUS_LOCK_RATELIMIT  "bus-lock-ratelimit"
+ 
+ #define TYPE_X86_MACHINE   MACHINE_TYPE_NAME("x86")
+-- 
+2.56.1
+
