@@ -1433,6 +1433,31 @@ static void usb_host_set_config(USBHostDevice *s, int config, USBPacket *p)
 
     trace_usb_host_set_config(s->bus_num, s->addr, config);
 
+    /*
+     * Per USB 2.0 spec 9.4.7, if config != 0 and does not match any
+     * supported bConfigurationValue, return STALL without releasing
+     * active interfaces or killing in-flight URBs.
+     */
+    if (config != 0) {
+        struct libusb_config_descriptor *conf = NULL;
+        rc = libusb_get_config_descriptor_by_value(s->dev, config, &conf);
+        if (rc != 0) {
+            p->status = USB_RET_STALL;
+            if (rc == LIBUSB_ERROR_NO_DEVICE) {
+                usb_host_nodev(s);
+            }
+            return;
+        }
+        libusb_free_config_descriptor(conf);
+    }
+
+    if (config != 0 && USB_DEVICE(s)->configuration == config) {
+        p->status = USB_RET_SUCCESS;
+        return;
+    }
+
+    usb_host_abort_xfers(s);
+    usb_host_iso_free_all(s);
     usb_host_release_interfaces(s);
     if (s->ddesc.bNumConfigurations != 1) {
         rc = libusb_set_configuration(s->dh, config);
