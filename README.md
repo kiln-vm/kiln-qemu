@@ -1,6 +1,6 @@
 # kiln-qemu
 
-面向 [Kiln](https://github.com/Renolis-Lyle/kiln) 与 [kiln-hardware-profile](https://github.com/Renolis-Lyle/kiln-hardware-profile) 的纯净定制 QEMU 发行源码仓库，基于上游 **`QEMU v11.1.4`**（标签 `upstream-v11.1.4`）。
+面向 [Kiln](https://github.com/kiln-vm/kiln) 与 [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) 的纯净定制 QEMU 发行源码仓库，基于上游 **`QEMU v11.1.4`**（标签 `upstream-v11.1.4`）。
 
 所有改动按子系统收口为 **5 个高内聚、零侵入、默认行为 100% 兼容上游的独立补丁**，同时在 [patches/](patches/) 目录完整导出为标准 `git format-patch` 文件，便于独立审阅、单补丁裁剪及后续跟随上游版本 `rebase`。
 
