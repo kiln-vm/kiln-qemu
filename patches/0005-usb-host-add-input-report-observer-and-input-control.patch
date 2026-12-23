@@ -1,4 +1,4 @@
-From eb3a52da65b75e7e71c0a015baa00f81ef75533e Mon Sep 17 00:00:00 2001
+From f1a20d60247c715789ce26d2fd8b09d44aa9f478 Mon Sep 17 00:00:00 2001
 From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 05:54:20 -0500
 Subject: [PATCH] usb-host: add input report observer and input control bridge
@@ -13,7 +13,7 @@ Consolidates the usb-host input observer and control bridge commits
  1 file changed, 830 insertions(+), 3 deletions(-)
 
 diff --git a/hw/usb/host-libusb.c b/hw/usb/host-libusb.c
-index 379b4ba74..d6c2a7f2b 100644
+index 92ca5ecc1..070edafad 100644
 --- a/hw/usb/host-libusb.c
 +++ b/hw/usb/host-libusb.c
 @@ -38,6 +38,10 @@
@@ -889,7 +889,7 @@ index 379b4ba74..d6c2a7f2b 100644
      qemu_remove_exit_notifier(&s->exit);
      if (s->needs_autoscan) {
          QTAILQ_REMOVE(&hostdevs, s, next);
-@@ -1586,6 +2368,7 @@ static void usb_host_handle_control(USBDevice *udev, USBPacket *p,
+@@ -1597,6 +2379,7 @@ static void usb_host_handle_control(USBDevice *udev, USBPacket *p,
      }
  
      p->status = USB_RET_ASYNC;
@@ -897,7 +897,7 @@ index 379b4ba74..d6c2a7f2b 100644
  }
  
  static void usb_host_handle_data(USBDevice *udev, USBPacket *p)
-@@ -1839,6 +2622,50 @@ static const Property usb_host_dev_properties[] = {
+@@ -1850,6 +2633,50 @@ static const Property usb_host_dev_properties[] = {
                      USB_HOST_OPT_PIPELINE, true),
      DEFINE_PROP_BOOL("suppress-remote-wake", USBHostDevice,
                       suppress_remote_wake, true),

@@ -34,7 +34,7 @@ All flags below are strictly opt-in; when omitted, QEMU preserves identical upst
 
 | Patch | Subsystem | Key Capabilities |
 | :--- | :--- | :--- |
-| **0001** | USB (`host-libusb`) | Returns `STALL` on invalid `SET_CONFIGURATION` per USB 2.0 §9.4.7, resolving enumeration failures on 4K/8K high-polling-rate USB HID peripherals |
+| **0001** | USB (`host-libusb`) | Returns `STALL` on invalid `SET_CONFIGURATION` per USB 2.0 §9.4.7, resolving enumeration failures on 4K/8K high-polling-rate USB HID peripherals; a valid `SET_CONFIGURATION` claims the interfaces again as upstream does, so devices (e.g. USB microphones) work after being unplugged and plugged back in |
 | **0002** | SMBIOS (`smbios.c`) | Adds `chassis-type` to `-smbios type=3`; adds `form_factor` (`9=DIMM`, `13=SODIMM`) and `mem_type` (`24=DDR3`, `26=DDR4`, `34=DDR5`) to `-smbios type=17` |
 | **0003** | ACPI (`x86` / `acpi-build`) | Adds `-machine` properties `x-oem-creator-id` (4-byte Creator ID), `x-fwcfg-acpi=off` (omit `QEMU0002`), and `x-acpi-waet=off` (omit `WAET`) |
 | **0004** | PCI / Q35 / HDA | Adds generic per-device `x-id-vendor` / `x-id-device` / `x-id-subvendor` / `x-id-subdevice`, Type-1 PCIe bridge `PCI_CAP_ID_SSVID` override (clears `0x1B36`), Q35 global `x-pci-subvendor-id` / `x-pci-subdevice-id`, and Realtek HDA vendor support |

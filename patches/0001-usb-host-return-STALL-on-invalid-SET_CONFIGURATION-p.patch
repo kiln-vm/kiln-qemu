@@ -1,19 +1,63 @@
-From fbcc2ece604f899856a5a5dd83078d9fca63573e Mon Sep 17 00:00:00 2001
+From b305858b556a96419cf505722077b10bccac28fc Mon Sep 17 00:00:00 2001
 From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
-Date: Mon, 21 Dec 2026 05:43:12 -0500
-Subject: [PATCH 1/4] usb-host: return STALL on invalid SET_CONFIGURATION per
- USB 2.0 9.4.7
+Date: Wed, 23 Dec 2026 07:51:00 -0500
+Subject: [PATCH] usb-host: return STALL on invalid SET_CONFIGURATION per USB
+ 2.0 9.4.7
 
 Fixes high-polling-rate (4K/8K) USB HID mouse/keyboard enumeration under Windows when the guest sends SET_CONFIGURATION for an unsupported configuration index.
+
+Consolidates fbcc2ece6 and e4aeac842:
+- An unsupported bConfigurationValue gets STALL before any interface is
+  released or any URB is killed.
+- A valid SET_CONFIGURATION, even of the current configuration, releases
+  and claims the interfaces again, as upstream does, and drops the
+  isochronous rings of the old endpoints, as SET_INTERFACE does. The
+  former same-configuration shortcut trusted udev->configuration, which
+  outlived an unplug: after a replug the interfaces were never claimed,
+  SET_INTERFACE failed with LIBUSB_ERROR_NOT_FOUND and USB audio devices
+  stayed dead in the guest.
+- usb_host_release_interfaces() clears configuration, ninterfaces and
+  altsetting[], which usb_host_claim_interfaces() sets, so a stale
+  alternate setting cannot trip the assertion in usb_host_ep_update()
+  when a device is opened again.
+- No synchronous usb_host_abort_xfers() on SET_CONFIGURATION: releasing
+  the interfaces already ends their URBs, and the wait could stall the
+  main loop for up to 250 ms.
 ---
- hw/usb/host-libusb.c | 25 +++++++++++++++++++++++++
- 1 file changed, 25 insertions(+)
+ hw/usb/host-libusb.c | 36 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
 
 diff --git a/hw/usb/host-libusb.c b/hw/usb/host-libusb.c
-index 78f939b15..379b4ba74 100644
+index 78f939b15..92ca5ecc1 100644
 --- a/hw/usb/host-libusb.c
 +++ b/hw/usb/host-libusb.c
-@@ -1433,6 +1433,31 @@ static void usb_host_set_config(USBHostDevice *s, int config, USBPacket *p)
+@@ -1406,6 +1406,7 @@ static int usb_host_claim_interfaces(USBHostDevice *s, int configuration)
+ 
+ static void usb_host_release_interfaces(USBHostDevice *s)
+ {
++    USBDevice *udev = USB_DEVICE(s);
+     int i, rc;
+ 
+     for (i = 0; i < USB_MAX_INTERFACES; i++) {
+@@ -1417,6 +1418,17 @@ static void usb_host_release_interfaces(USBHostDevice *s)
+         usb_host_libusb_error("libusb_release_interface", rc);
+         s->ifs[i].claimed = false;
+     }
++
++    /*
++     * What usb_host_claim_interfaces() set no longer holds: a device
++     * plugged in again starts unconfigured, and a stale alternate setting
++     * would index past its descriptors in usb_host_ep_update().
++     */
++    for (i = 0; i < USB_MAX_INTERFACES; i++) {
++        udev->altsetting[i] = 0;
++    }
++    udev->ninterfaces   = 0;
++    udev->configuration = 0;
+ }
+ 
+ static void usb_host_set_address(USBHostDevice *s, int addr)
+@@ -1433,6 +1445,30 @@ static void usb_host_set_config(USBHostDevice *s, int config, USBPacket *p)
  
      trace_usb_host_set_config(s->bus_num, s->addr, config);
  
@@ -35,12 +79,11 @@ index 78f939b15..379b4ba74 100644
 +        libusb_free_config_descriptor(conf);
 +    }
 +
-+    if (config != 0 && USB_DEVICE(s)->configuration == config) {
-+        p->status = USB_RET_SUCCESS;
-+        return;
-+    }
-+
-+    usb_host_abort_xfers(s);
++    /*
++     * A valid SET_CONFIGURATION, even of the current configuration,
++     * resets the device's endpoints: claim the interfaces again. Like
++     * SET_INTERFACE, drop the isochronous rings of the old endpoints.
++     */
 +    usb_host_iso_free_all(s);
      usb_host_release_interfaces(s);
      if (s->ddesc.bNumConfigurations != 1) {

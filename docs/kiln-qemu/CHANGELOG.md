@@ -1,5 +1,13 @@
 # kiln-qemu 更新日志
 
+## [v1.1.1] - 2026-12-23
+
+修复 `0001` 引入的 USB 拔插问题，重新导出 `patches/0001`（合并 `fbcc2ece6` 与 `e4aeac842`）；`patches/0005` 随 `host-libusb.c` 底稿变化重新导出，内容不变：
+
+- **0001（USB 2.0 合规）**：去掉「配置号与当前相同就直接返回成功」的短路。它依据的 `udev->configuration` 在设备拔出后没有清零，设备插回后客户机发出 `SET_CONFIGURATION(1)` 时被短路，接口一直没有重新占用，随后的 `SET_INTERFACE` 报 `LIBUSB_ERROR_NOT_FOUND`，USB 麦克风等音频设备在客户机里用不了。现在合法的 `SET_CONFIGURATION`（包括配置号不变）照上游重新占用接口，并像 `SET_INTERFACE` 一样先释放旧端点的等时传输；非法配置号仍按 USB 2.0 §9.4.7 返回 `STALL`，不释放接口。
+- **0001**：`usb_host_release_interfaces()` 同时清零 `configuration`、`ninterfaces` 和 `altsetting[]`，与 `usb_host_claim_interfaces()` 的设置成对，避免设备重新打开时旧的备用设置号触发 `usb_host_ep_update()` 的断言。
+- **0001**：`SET_CONFIGURATION` 不再同步调用 `usb_host_abort_xfers()`：释放接口时内核已经结束这些接口上的传输，同步等待最长会让主循环停 250 ms。
+
 ## [v1.1.0] - 2026-12-21
 
 在 `v1.0.0` 4 补丁基线上新增第 5 个子系统补丁（合并自 `qemu-next` 三次提交 `0efe2682f` / `befdfdef0` / `f519a4233`，对应 `kiln-qemu` 提交 `d5a8ab524` / `7908fdaa6` / `81ca850a2`）：

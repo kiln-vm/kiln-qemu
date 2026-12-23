@@ -34,7 +34,7 @@ flowchart LR
 
 | 补丁 | 子系统 | 核心能力 |
 | :--- | :--- | :--- |
-| **0001** | USB (`host-libusb`) | 遵循 USB 2.0 §9.4.7 对非法 `SET_CONFIGURATION` 返回 `STALL`，解决 4K/8K 高回报率 USB HID 外设枚举异常 |
+| **0001** | USB (`host-libusb`) | 遵循 USB 2.0 §9.4.7 对非法 `SET_CONFIGURATION` 返回 `STALL`，解决 4K/8K 高回报率 USB HID 外设枚举异常；合法的 `SET_CONFIGURATION` 照常重新占用接口，设备拔掉再插回后（如 USB 麦克风）能正常工作 |
 | **0002** | SMBIOS (`smbios.c`) | `-smbios type=3` 新增 `chassis-type`；`-smbios type=17` 新增 `form_factor`（`9=DIMM` / `13=SODIMM`）与 `mem_type`（`24=DDR3` / `26=DDR4` / `34=DDR5`） |
 | **0003** | ACPI (`x86` / `acpi-build`) | `-machine` 新增 `x-oem-creator-id`（4 字节 Creator ID）、`x-fwcfg-acpi=off`（隐藏 `QEMU0002`）与 `x-acpi-waet=off`（关闭 `WAET` 表） |
 | **0004** | PCI / Q35 / HDA | 全设备通用 `x-id-vendor` / `x-id-device` / `x-id-subvendor` / `x-id-subdevice`、Type 1 PCIe 桥 `PCI_CAP_ID_SSVID` 覆写（清零 `0x1B36`）、Q35 全局 `x-pci-subvendor-id` / `x-pci-subdevice-id` 及 Realtek HDA 厂商支持 |
