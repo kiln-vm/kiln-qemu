@@ -7,7 +7,7 @@
 </picture>
 
 <p>
-  <a href="https://github.com/kiln-vm/kiln-qemu/releases"><img alt="Release" src="https://img.shields.io/badge/release-v1.1.1-1d4ed8?style=flat-square"></a>
+  <a href="https://github.com/kiln-vm/kiln-qemu/releases"><img alt="Release" src="https://img.shields.io/github/v/release/kiln-vm/kiln-qemu?style=flat-square&color=1d4ed8"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square"></a>
   <img alt="Upstream" src="https://img.shields.io/badge/upstream-QEMU%2011.1.4-555?style=flat-square">
   <img alt="Patches" src="https://img.shields.io/badge/patches-5-1d4ed8?style=flat-square">
@@ -33,6 +33,9 @@
 [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) 也按它的参数生成启动项：
 SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、USB 直通修复，以及直通 USB 设备的输入报告桥接。
 给 Kiln 编 QEMU 时，不必再维护一堆本地改动，用这一个带标签的源码树和一套补丁即可。
+
+> [!TIP]
+> **推荐搭配：完整的 kiln-vm 组件。** 用 [Kiln](https://github.com/kiln-vm/kiln) 管理虚拟机，用 [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) 作为 QEMU、[kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) 作为 UEFI 固件，加上 [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) 生成一致的 OEM 硬件身份，最后在 Windows 里用 [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) 核对。各组件也能单独搭配原版 QEMU 和 OVMF 使用，但只有整套配合，同一份身份才能贯穿 SMBIOS、ACPI、PCI 和固件：kiln-qemu 的 0002–0004 补丁提供 kiln-hardware-profile 写入的 QEMU 参数，kiln-ovmf 把身份写进固件自己生成的表。
 
 ## 概览
 
@@ -246,8 +249,7 @@ flowchart LR
 | `/usr/share/qemu`（Arch 的 `qemu-common`，Debian/Ubuntu 的 `qemu-system-data`） | 运行 | 键位表与 ROM；`/opt/kiln-qemu/share/qemu` 软链到这里 |
 | glib2、pixman、libslirp、libusb、libseccomp、libaio、liburing、libcap-ng、gnutls、zstd、numactl | 运行与构建 | 已启用功能所需的共享库 |
 | meson、ninja、Python 3、C 工具链、pkg-config、git | 构建 | 见 [从源码构建](#从源码构建) |
-| 已登录且有 kiln-vm 权限的 `gh` | 下载发行版 | 本仓库为私有 |
-| Kiln | 可选 | 用 `[qemu] binary` 选用这个 QEMU |
+| [Kiln](https://github.com/kiln-vm/kiln) + [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | 推荐 | Kiln 用 `[qemu] binary` 选用这个 QEMU；kiln-ovmf 是配套固件 |
 
 ## 安装
 
@@ -257,8 +259,8 @@ flowchart LR
 `qemu-system-x86_64`）、5 个 `.patch` 文件和 `SHA256SUMS.txt`。
 
 ```bash
-gh release download v1.1.1 -R kiln-vm/kiln-qemu \
-  -p 'kiln-qemu-v1.1.1-linux-x86_64.tar.gz' -p 'SHA256SUMS.txt'
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.1/kiln-qemu-v1.1.1-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.1/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
 mkdir kiln-qemu-v1.1.1 && tar -xzf kiln-qemu-v1.1.1-linux-x86_64.tar.gz -C kiln-qemu-v1.1.1
 sudo install -Dm755 "$(find kiln-qemu-v1.1.1 -type f -name qemu-system-x86_64)" \
@@ -446,13 +448,13 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
   <img alt="Kiln 生态" src="docs/kiln-qemu/images/ecosystem-zh-light.svg" width="100%">
 </picture>
 
-| 仓库 | 角色 | 最新版本 | 语言 | 可见性 |
-| :--- | :--- | :--- | :--- | :--- |
-| [kiln](https://github.com/kiln-vm/kiln) | 编排器：`kilnd` 守护进程 + `kiln` 命令行 | v0.9.3 | Rust | 公开 |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 个子系统补丁 | v1.1.1 | C | 私有 |
-| [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | 动态 OEM UEFI 固件（edk2-stable202611） | v1.1.1 | EDK II / Python | 公开 |
-| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 插件：一致的 OEM 硬件身份 | v1.2.1 | Python | 公开 |
-| [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows 客户机身份与一致性检查工具 | v1.2.0 | Go | 公开 |
+| 仓库 | 角色 | 最新版本 | 语言 |
+| :--- | :--- | :--- | :--- |
+| [kiln](https://github.com/kiln-vm/kiln) | 编排器：`kilnd` 守护进程 + `kiln` 命令行 | v0.9.3 | Rust |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 个子系统补丁 | v1.1.1 | C |
+| [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | 动态 OEM UEFI 固件（edk2-stable202611） | v1.1.1 | EDK II / Python |
+| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 插件：一致的 OEM 硬件身份 | v1.2.1 | Python |
+| [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows 客户机身份与一致性检查工具 | v1.2.0 | Go |
 
 ## 文档
 

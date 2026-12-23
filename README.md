@@ -7,7 +7,7 @@
 </picture>
 
 <p>
-  <a href="https://github.com/kiln-vm/kiln-qemu/releases"><img alt="Release" src="https://img.shields.io/badge/release-v1.1.1-1d4ed8?style=flat-square"></a>
+  <a href="https://github.com/kiln-vm/kiln-qemu/releases"><img alt="Release" src="https://img.shields.io/github/v/release/kiln-vm/kiln-qemu?style=flat-square&color=1d4ed8"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square"></a>
   <img alt="Upstream" src="https://img.shields.io/badge/upstream-QEMU%2011.1.4-555?style=flat-square">
   <img alt="Patches" src="https://img.shields.io/badge/patches-5-1d4ed8?style=flat-square">
@@ -35,6 +35,16 @@ reviewable `git format-patch` files in [`patches/`](patches/). It is the QEMU th
 SMBIOS chassis and memory fields, ACPI header and table switches, PCI ID overrides, a USB
 passthrough fix and an input report bridge for passed-through USB devices. If you build QEMU
 for Kiln, this repository replaces a pile of local edits with one tagged tree and one patch series.
+
+> [!TIP]
+> **Recommended setup: the full kiln-vm stack.** Run VMs with [Kiln](https://github.com/kiln-vm/kiln), use
+> [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) as the QEMU binary and [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) as the UEFI
+> firmware, add [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) for a coherent OEM hardware
+> identity, and check the result inside Windows with [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check). Each
+> part also works on its own with stock QEMU and OVMF, but only together does one identity reach
+> SMBIOS, ACPI, PCI and the firmware: kiln-qemu patches 0002–0004 add the QEMU options
+> kiln-hardware-profile writes, and kiln-ovmf applies the identity to the tables the firmware
+> builds itself.
 
 ## Overview
 
@@ -277,8 +287,7 @@ All output below was produced by the v1.1.1 binary and the `kiln` CLI; no guest 
 | `/usr/share/qemu` (`qemu-common` on Arch, `qemu-system-data` on Debian/Ubuntu) | running | Keymaps and ROMs; `/opt/kiln-qemu/share/qemu` links to it |
 | glib2, pixman, libslirp, libusb, libseccomp, libaio, liburing, libcap-ng, gnutls, zstd, numactl | running and building | Shared libraries for the enabled features |
 | meson, ninja, Python 3, a C toolchain, pkg-config, git | building | See [From source](#from-source) |
-| `gh` signed in with access to kiln-vm | downloading releases | The repository is private |
-| Kiln | optional | `[qemu] binary` selects this QEMU |
+| [Kiln](https://github.com/kiln-vm/kiln) + [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | recommended | Kiln selects this QEMU with `[qemu] binary`; kiln-ovmf is the matching firmware |
 
 ## Installation
 
@@ -288,8 +297,8 @@ Each release carries `kiln-qemu-<version>-linux-x86_64.tar.gz` (a stripped `qemu
 built with the configure line below), the five `.patch` files and `SHA256SUMS.txt`.
 
 ```bash
-gh release download v1.1.1 -R kiln-vm/kiln-qemu \
-  -p 'kiln-qemu-v1.1.1-linux-x86_64.tar.gz' -p 'SHA256SUMS.txt'
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.1/kiln-qemu-v1.1.1-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.1/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
 mkdir kiln-qemu-v1.1.1 && tar -xzf kiln-qemu-v1.1.1-linux-x86_64.tar.gz -C kiln-qemu-v1.1.1
 sudo install -Dm755 "$(find kiln-qemu-v1.1.1 -type f -name qemu-system-x86_64)" \
@@ -481,13 +490,13 @@ Control command, 32 bytes:
   <img alt="The Kiln ecosystem" src="docs/kiln-qemu/images/ecosystem-light.svg" width="100%">
 </picture>
 
-| Repository | Role | Latest | Language | Visibility |
-| :--- | :--- | :--- | :--- | :--- |
-| [kiln](https://github.com/kiln-vm/kiln) | Orchestrator: `kilnd` daemon + `kiln` CLI | v0.9.3 | Rust | public |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 subsystem patches | v1.1.1 | C | private |
-| [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | Dynamic OEM UEFI firmware (edk2-stable202611) | v1.1.1 | EDK II / Python | public |
-| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.2.1 | Python | public |
-| [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows guest identity & consistency inspector | v1.2.0 | Go | public |
+| Repository | Role | Latest | Language |
+| :--- | :--- | :--- | :--- |
+| [kiln](https://github.com/kiln-vm/kiln) | Orchestrator: `kilnd` daemon + `kiln` CLI | v0.9.3 | Rust |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 subsystem patches | v1.1.1 | C |
+| [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | Dynamic OEM UEFI firmware (edk2-stable202611) | v1.1.1 | EDK II / Python |
+| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.2.1 | Python |
+| [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows guest identity & consistency inspector | v1.2.0 | Go |
 
 ## Documentation
 
