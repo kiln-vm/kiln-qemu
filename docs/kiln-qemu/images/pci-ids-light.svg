@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-label="0004 PCI ID sources">
+<title>0004 PCI ID sources</title>
+<defs>
+  <style>
+    .sans { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace; }
+    .t-text { fill: #1f2328; }
+    .t-muted { fill: #59636e; }
+    .t-subtle { fill: #818b98; }
+    
+  </style>
+<linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f6f8fa"/></linearGradient>
+<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.1" fill="#d1d9e0"/></pattern><marker id="arrow-ac" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#1d4ed8"/></marker>
+<marker id="arrow-base" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#59636e"/></marker>
+</defs>
+<rect x="0" y="0" width="1280" height="560" rx="16" fill="url(#bg-grad)" stroke="none" stroke-width="1"/>
+<rect x="0.5" y="0.5" width="1279" height="559" rx="16" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="40" y="48" class="sans t-text" font-size="20" font-weight="700" text-anchor="start" xml:space="preserve">0004 · where a PCI device&#x27;s IDs come from</text><text x="40" y="70" class="sans t-muted" font-size="12.5" font-weight="400" text-anchor="start" xml:space="preserve">Later sources win; a value of 0 means “keep what is there”</text>
+<rect x="36" y="102" width="380" height="92" rx="12" fill="#1f2328" stroke="none" stroke-width="1" fill-opacity="0.06"/><rect x="36" y="100" width="380" height="92" rx="12" fill="#f6f8fa" stroke="none" stroke-width="1"/><rect x="36.5" y="100.5" width="379" height="91" rx="12" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<circle cx="62" cy="126" r="12" fill="#59636e" fill-opacity="0.18"/>
+<text x="62" y="131" class="sans" fill="#59636e" font-size="13" font-weight="700" text-anchor="middle" xml:space="preserve">1</text>
+<text x="84" y="131" class="sans t-text" font-size="14" font-weight="600" text-anchor="start" xml:space="preserve">Device class (upstream)</text>
+<text x="84" y="156" class="mono t-muted" font-size="11.5" font-weight="400" text-anchor="start" xml:space="preserve">vendor / device ID of the model</text>
+<text x="84" y="175" class="mono t-muted" font-size="11.5" font-weight="400" text-anchor="start" xml:space="preserve">its own subsystem ID, if it has one</text>
+<rect x="36" y="216" width="380" height="112" rx="12" fill="#1f2328" stroke="none" stroke-width="1" fill-opacity="0.06"/><rect x="36" y="214" width="380" height="112" rx="12" fill="#ffffff" stroke="none" stroke-width="1"/><rect x="36" y="214" width="380" height="112" rx="12" fill="#1d4ed8" stroke="none" stroke-width="1" fill-opacity="0.08"/><rect x="36.5" y="214.5" width="379" height="111" rx="12" fill="none" stroke="#1d4ed8" stroke-width="1.2" stroke-opacity="0.85"/>
+<circle cx="62" cy="240" r="12" fill="#1d4ed8" fill-opacity="0.18"/>
+<text x="62" y="245" class="sans" fill="#1d4ed8" font-size="13" font-weight="700" text-anchor="middle" xml:space="preserve">2</text>
+<text x="84" y="245" class="sans t-text" font-size="14" font-weight="600" text-anchor="start" xml:space="preserve">Machine default subsystem</text>
+<text x="84" y="270" class="mono t-muted" font-size="11.5" font-weight="400" text-anchor="start" xml:space="preserve">upstream 0x1AF4:0x1100</text>
+<text x="84" y="289" class="mono t-muted" font-size="11.5" font-weight="400" text-anchor="start" xml:space="preserve">-machine …,x-pci-subvendor-id=</text>
+<text x="84" y="308" class="mono t-muted" font-size="11.5" font-weight="400" text-anchor="start" xml:space="preserve">-machine …,x-pci-subdevice-id=</text>
+<rect x="36" y="350" width="380" height="112" rx="12" fill="#1f2328" stroke="none" stroke-width="1" fill-opacity="0.06"/><rect x="36" y="348" width="380" height="112" rx="12" fill="#ffffff" stroke="none" stroke-width="1"/><rect x="36" y="348" width="380" height="112" rx="12" fill="#1d4ed8" stroke="none" stroke-width="1" fill-opacity="0.08"/><rect x="36.5" y="348.5" width="379" height="111" rx="12" fill="none" stroke="#1d4ed8" stroke-width="1.2" stroke-opacity="0.85"/>
+<circle cx="62" cy="374" r="12" fill="#1d4ed8" fill-opacity="0.18"/>
+<text x="62" y="379" class="sans" fill="#1d4ed8" font-size="13" font-weight="700" text-anchor="middle" xml:space="preserve">3</text>
+<text x="84" y="379" class="sans t-text" font-size="14" font-weight="600" text-anchor="start" xml:space="preserve">Per-device override</text>
+<text x="84" y="404" class="mono t-muted" font-size="11.5" font-weight="400" text-anchor="start" xml:space="preserve">-device …,x-id-vendor= x-id-device=</text>
+<text x="84" y="423" class="mono t-muted" font-size="11.5" font-weight="400" text-anchor="start" xml:space="preserve">-device …,x-id-subvendor=</text>
+<text x="84" y="442" class="mono t-muted" font-size="11.5" font-weight="400" text-anchor="start" xml:space="preserve">-device …,x-id-subdevice=</text>
+<rect x="520" y="100" width="340" height="196" rx="14" fill="#f6f8fa" stroke="none" stroke-width="1" fill-opacity="0.45"/><rect x="520.5" y="100.5" width="339" height="195" rx="14" fill="none" stroke="#b7c0ca" stroke-width="1" stroke-dasharray="5 4" stroke-opacity="0.9"/><text x="536" y="122" class="sans t-subtle" font-size="11" font-weight="700" text-anchor="start" xml:space="preserve" letter-spacing="1.2">TYPE 0 DEVICE (ENDPOINT)</text>
+<rect x="536" y="138" width="308" height="30" rx="6" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="536.5" y="138.5" width="307" height="29" rx="6" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="548" y="158" class="mono t-subtle" font-size="12" font-weight="600" text-anchor="start" xml:space="preserve">0x00</text>
+<text x="600" y="158" class="sans t-text" font-size="12.5" font-weight="500" text-anchor="start" xml:space="preserve">Vendor ID</text>
+<rect x="536" y="175" width="308" height="30" rx="6" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="536.5" y="175.5" width="307" height="29" rx="6" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="548" y="195" class="mono t-subtle" font-size="12" font-weight="600" text-anchor="start" xml:space="preserve">0x02</text>
+<text x="600" y="195" class="sans t-text" font-size="12.5" font-weight="500" text-anchor="start" xml:space="preserve">Device ID</text>
+<rect x="536" y="212" width="308" height="30" rx="6" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="536.5" y="212.5" width="307" height="29" rx="6" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="548" y="232" class="mono t-subtle" font-size="12" font-weight="600" text-anchor="start" xml:space="preserve">0x2C</text>
+<text x="600" y="232" class="sans t-text" font-size="12.5" font-weight="500" text-anchor="start" xml:space="preserve">Subsystem vendor ID</text>
+<rect x="536" y="249" width="308" height="30" rx="6" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="536.5" y="249.5" width="307" height="29" rx="6" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="548" y="269" class="mono t-subtle" font-size="12" font-weight="600" text-anchor="start" xml:space="preserve">0x2E</text>
+<text x="600" y="269" class="sans t-text" font-size="12.5" font-weight="500" text-anchor="start" xml:space="preserve">Subsystem ID</text>
+<rect x="520" y="318" width="340" height="196" rx="14" fill="#f6f8fa" stroke="none" stroke-width="1" fill-opacity="0.45"/><rect x="520.5" y="318.5" width="339" height="195" rx="14" fill="none" stroke="#b7c0ca" stroke-width="1" stroke-dasharray="5 4" stroke-opacity="0.9"/><text x="536" y="340" class="sans t-subtle" font-size="11" font-weight="700" text-anchor="start" xml:space="preserve" letter-spacing="1.2">TYPE 1 BRIDGE (E.G. PCIE-ROOT-PORT)</text>
+<rect x="536" y="356" width="308" height="30" rx="6" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="536.5" y="356.5" width="307" height="29" rx="6" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="548" y="376" class="mono t-subtle" font-size="12" font-weight="600" text-anchor="start" xml:space="preserve">0x00</text>
+<text x="620" y="376" class="sans t-text" font-size="12.5" font-weight="500" text-anchor="start" xml:space="preserve">Vendor ID</text>
+<rect x="536" y="393" width="308" height="30" rx="6" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="536.5" y="393.5" width="307" height="29" rx="6" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="548" y="413" class="mono t-subtle" font-size="12" font-weight="600" text-anchor="start" xml:space="preserve">0x02</text>
+<text x="620" y="413" class="sans t-text" font-size="12.5" font-weight="500" text-anchor="start" xml:space="preserve">Device ID</text>
+<rect x="536" y="430" width="308" height="30" rx="6" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="536.5" y="430.5" width="307" height="29" rx="6" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="548" y="450" class="mono t-subtle" font-size="12" font-weight="600" text-anchor="start" xml:space="preserve">SSVID+4</text>
+<text x="620" y="450" class="sans t-text" font-size="12.5" font-weight="500" text-anchor="start" xml:space="preserve">Subsystem vendor ID</text>
+<rect x="536" y="467" width="308" height="30" rx="6" fill="#ffffff" stroke="none" stroke-width="1"/>
+<rect x="536.5" y="467.5" width="307" height="29" rx="6" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="548" y="487" class="mono t-subtle" font-size="12" font-weight="600" text-anchor="start" xml:space="preserve">SSVID+6</text>
+<text x="620" y="487" class="sans t-text" font-size="12.5" font-weight="500" text-anchor="start" xml:space="preserve">Subsystem ID</text>
+<path d="M420,138 L516,160" fill="none" stroke="#59636e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#arrow-base)"/>
+<path d="M420,154 L516,378" fill="none" stroke="#59636e" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#arrow-base)"/>
+<path d="M420,262 L516,198" fill="none" stroke="#1d4ed8" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#arrow-ac)"/>
+<path d="M420,278 L516,416" fill="none" stroke="#1d4ed8" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#arrow-ac)"/>
+<path d="M420,396 L516,236" fill="none" stroke="#1d4ed8" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow-ac)"/>
+<path d="M420,412 L516,454" fill="none" stroke="#1d4ed8" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#arrow-ac)"/>
+<rect x="900" y="102" width="344" height="76" rx="12" fill="#1f2328" stroke="none" stroke-width="1" fill-opacity="0.06"/><rect x="900" y="100" width="344" height="76" rx="12" fill="#f6f8fa" stroke="none" stroke-width="1"/><rect x="900.5" y="100.5" width="343" height="75" rx="12" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="916" y="125" class="sans t-text" font-size="13" font-weight="600" text-anchor="start" xml:space="preserve">Applied at realize</text>
+<text x="916" y="146" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">after the device model sets its own IDs, so an</text>
+<text x="916" y="164" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">override is the last word</text>
+<rect x="900" y="192" width="344" height="76" rx="12" fill="#1f2328" stroke="none" stroke-width="1" fill-opacity="0.06"/><rect x="900" y="190" width="344" height="76" rx="12" fill="#f6f8fa" stroke="none" stroke-width="1"/><rect x="900.5" y="190.5" width="343" height="75" rx="12" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="916" y="215" class="sans t-text" font-size="13" font-weight="600" text-anchor="start" xml:space="preserve">Bridges</text>
+<text x="916" y="236" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">written into the SSVID capability, only if the bridge</text>
+<text x="916" y="254" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">has one</text>
+<rect x="900" y="282" width="344" height="94" rx="12" fill="#1f2328" stroke="none" stroke-width="1" fill-opacity="0.06"/><rect x="900" y="280" width="344" height="94" rx="12" fill="#f6f8fa" stroke="none" stroke-width="1"/><rect x="900.5" y="280.5" width="343" height="93" rx="12" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="916" y="305" class="sans t-text" font-size="13" font-weight="600" text-anchor="start" xml:space="preserve">Machine default on bridges</text>
+<text x="916" y="326" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">replaces 0x1B36 / 0x1AF4 in the SSVID capability</text>
+<text x="916" y="344" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">when x-id-subvendor is unset and the machine default</text>
+<text x="916" y="362" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">was changed</text>
+<rect x="900" y="390" width="344" height="76" rx="12" fill="#1f2328" stroke="none" stroke-width="1" fill-opacity="0.06"/><rect x="900" y="388" width="344" height="76" rx="12" fill="#f6f8fa" stroke="none" stroke-width="1"/><rect x="900.5" y="388.5" width="343" height="75" rx="12" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="916" y="413" class="sans t-text" font-size="13" font-weight="600" text-anchor="start" xml:space="preserve">NVMe</text>
+<text x="916" y="434" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">x-id-vendor / x-id-device take precedence over</text>
+<text x="916" y="452" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">use-intel-id</text>
+</svg>
