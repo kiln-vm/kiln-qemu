@@ -2188,6 +2188,7 @@ static int usb_host_claim_interfaces(USBHostDevice *s, int configuration)
 
 static void usb_host_release_interfaces(USBHostDevice *s)
 {
+    USBDevice *udev = USB_DEVICE(s);
     int i, rc;
 
     for (i = 0; i < USB_MAX_INTERFACES; i++) {
@@ -2199,6 +2200,17 @@ static void usb_host_release_interfaces(USBHostDevice *s)
         usb_host_libusb_error("libusb_release_interface", rc);
         s->ifs[i].claimed = false;
     }
+
+    /*
+     * What usb_host_claim_interfaces() set no longer holds: a device
+     * plugged in again starts unconfigured, and a stale alternate setting
+     * would index past its descriptors in usb_host_ep_update().
+     */
+    for (i = 0; i < USB_MAX_INTERFACES; i++) {
+        udev->altsetting[i] = 0;
+    }
+    udev->ninterfaces   = 0;
+    udev->configuration = 0;
 }
 
 static void usb_host_set_address(USBHostDevice *s, int addr)
@@ -2233,12 +2245,11 @@ static void usb_host_set_config(USBHostDevice *s, int config, USBPacket *p)
         libusb_free_config_descriptor(conf);
     }
 
-    if (config != 0 && USB_DEVICE(s)->configuration == config) {
-        p->status = USB_RET_SUCCESS;
-        return;
-    }
-
-    usb_host_abort_xfers(s);
+    /*
+     * A valid SET_CONFIGURATION, even of the current configuration,
+     * resets the device's endpoints: claim the interfaces again. Like
+     * SET_INTERFACE, drop the isochronous rings of the old endpoints.
+     */
     usb_host_iso_free_all(s);
     usb_host_release_interfaces(s);
     if (s->ddesc.bNumConfigurations != 1) {
