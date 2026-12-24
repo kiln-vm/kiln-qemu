@@ -217,7 +217,7 @@ Without a path no socket is created and reports reach the guest unchanged.
 - **Build.** One `qemu-system-x86_64` for `x86_64-softmmu` with KVM, installed under
   `/opt/kiln-qemu/bin/`, with `share/qemu` pointing to the distribution's `/usr/share/qemu`.
 - **Consumers.** Kiln launches the binary set in `[qemu] binary` (per VM, else `host.toml`, else
-  `kilnd --qemu`). kiln-hardware-profile with `engine = "qemu-next"` writes the 0002–0004 options
+  `kilnd --qemu`). kiln-hardware-profile with `engine = "kiln-qemu"` writes the 0002–0004 options
   into the launch plan; with `engine = "stock"` it writes only upstream options. The 0005 sockets
   are for local programs of your own; nothing in the Kiln repositories uses them.
 
@@ -369,7 +369,7 @@ kiln host qemu
 kiln host qemu /opt/kiln-qemu/bin/qemu-system-x86_64
 ```
 
-With kiln-hardware-profile, `engine = "qemu-next"` (its default) emits the 0002–0004 options; see
+With kiln-hardware-profile, `engine = "kiln-qemu"` (its default) emits the 0002–0004 options; see
 its [README](https://github.com/kiln-vm/kiln-hardware-profile#readme).
 
 ### On a plain command line
@@ -495,7 +495,7 @@ Control command, 32 bytes:
 | [kiln](https://github.com/kiln-vm/kiln) | Orchestrator: `kilnd` daemon + `kiln` CLI | v0.9.3 | Rust |
 | [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 subsystem patches | v1.1.1 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | Dynamic OEM UEFI firmware (edk2-stable202611) | v1.1.1 | EDK II / Python |
-| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.2.1 | Python |
+| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.2.2 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows guest identity & consistency inspector | v1.2.0 | Go |
 
 ## Documentation

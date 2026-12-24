@@ -180,7 +180,7 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 - **构建。** 一个 `x86_64-softmmu`、启用 KVM 的 `qemu-system-x86_64`，装在 `/opt/kiln-qemu/bin/`，
   `share/qemu` 指向发行版的 `/usr/share/qemu`。
 - **使用方。** Kiln 启动 `[qemu] binary` 指定的程序（先看虚拟机自己的，再看 `host.toml`，最后是 `kilnd --qemu`）。
-  kiln-hardware-profile 在 `engine = "qemu-next"` 时把 0002–0004 的参数写进启动计划，`engine = "stock"`
+  kiln-hardware-profile 在 `engine = "kiln-qemu"` 时把 0002–0004 的参数写进启动计划，`engine = "stock"`
   时只写上游参数。0005 的套接字留给你自己的本地程序，Kiln 各仓库都不使用。
 
 ## 工作原理
@@ -329,7 +329,7 @@ kiln host qemu
 kiln host qemu /opt/kiln-qemu/bin/qemu-system-x86_64
 ```
 
-kiln-hardware-profile 的 `engine = "qemu-next"`（默认值）会生成 0002–0004 的参数，见它的
+kiln-hardware-profile 的 `engine = "kiln-qemu"`（默认值）会生成 0002–0004 的参数，见它的
 [README](https://github.com/kiln-vm/kiln-hardware-profile#readme)。
 
 ### 直接写在命令行上
@@ -453,7 +453,7 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 | [kiln](https://github.com/kiln-vm/kiln) | 编排器：`kilnd` 守护进程 + `kiln` 命令行 | v0.9.3 | Rust |
 | [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 个子系统补丁 | v1.1.1 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | 动态 OEM UEFI 固件（edk2-stable202611） | v1.1.1 | EDK II / Python |
-| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 插件：一致的 OEM 硬件身份 | v1.2.1 | Python |
+| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 插件：一致的 OEM 硬件身份 | v1.2.2 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows 客户机身份与一致性检查工具 | v1.2.0 | Go |
 
 ## 文档
