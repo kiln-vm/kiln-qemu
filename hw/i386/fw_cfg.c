@@ -61,6 +61,34 @@ void fw_cfg_add_e820(FWCfgState *fw_cfg)
     fw_cfg_add_file(fw_cfg, "etc/e820", table, nr_e820 * sizeof(*table));
 }
 
+#ifdef CONFIG_SMBIOS
+/* Describe the CPU the guest gets: its CPUID features and topology. */
+static uint16_t x86_smbios_processor_characteristics(const MachineState *ms,
+                                                     const CPUX86State *env)
+{
+    uint16_t characteristics = 0;
+
+    if (env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_LM) {
+        characteristics |= SMBIOS_PROCESSOR_64BIT;
+    }
+    if (machine_topo_get_cores_per_socket(ms) > 1) {
+        characteristics |= SMBIOS_PROCESSOR_MULTI_CORE;
+    }
+    if (ms->smp.threads > 1) {
+        characteristics |= SMBIOS_PROCESSOR_HW_THREAD;
+    }
+    if (env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_NX) {
+        characteristics |= SMBIOS_PROCESSOR_EXEC_PROTECTION;
+    }
+    if ((env->features[FEAT_1_ECX] & CPUID_EXT_VMX) ||
+        (env->features[FEAT_8000_0001_ECX] & CPUID_EXT3_SVM)) {
+        characteristics |= SMBIOS_PROCESSOR_ENHANCED_VIRT;
+    }
+
+    return characteristics;
+}
+#endif
+
 void fw_cfg_build_smbios(PCMachineState *pcms, FWCfgState *fw_cfg,
                          SmbiosEntryPointType ep_type)
 {
@@ -82,6 +110,8 @@ void fw_cfg_build_smbios(PCMachineState *pcms, FWCfgState *fw_cfg,
 
     /* tell smbios about cpuid version and features */
     smbios_set_cpuid(cpu->env.cpuid_version, cpu->env.features[FEAT_1_EDX]);
+    smbios_set_processor_characteristics(
+        x86_smbios_processor_characteristics(ms, &cpu->env));
 
     if (pcmc->smbios_legacy_mode) {
         smbios_tables = smbios_get_table_legacy(&smbios_tables_len,

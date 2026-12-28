@@ -182,6 +182,14 @@ struct smbios_type_3 {
     /* contained elements follow */
 } QEMU_PACKED;
 
+/* SMBIOS type 4 - Processor Characteristics (DSP0134, 7.5.9) */
+#define SMBIOS_PROCESSOR_UNKNOWN            (1 << 1)
+#define SMBIOS_PROCESSOR_64BIT              (1 << 2)
+#define SMBIOS_PROCESSOR_MULTI_CORE         (1 << 3)
+#define SMBIOS_PROCESSOR_HW_THREAD          (1 << 4)
+#define SMBIOS_PROCESSOR_EXEC_PROTECTION    (1 << 5)
+#define SMBIOS_PROCESSOR_ENHANCED_VIRT      (1 << 6)
+
 /* SMBIOS type 4 - Processor Information (v2.6) */
 struct smbios_type_4 {
     struct smbios_structure_header header;
@@ -333,6 +341,7 @@ void smbios_set_cpuid(uint32_t version, uint32_t features);
 void smbios_set_defaults(const char *manufacturer, const char *product,
                          const char *version);
 void smbios_set_default_processor_family(uint16_t processor_family);
+void smbios_set_processor_characteristics(uint16_t characteristics);
 uint8_t *smbios_get_table_legacy(size_t *length, Error **errp);
 void smbios_get_tables(MachineState *ms,
                        SmbiosEntryPointType ep_type,

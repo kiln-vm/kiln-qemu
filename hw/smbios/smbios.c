@@ -49,6 +49,7 @@ static SmbiosEntryPoint ep;
 static int smbios_type4_count = 0;
 static bool smbios_have_defaults;
 static uint32_t smbios_cpuid_version, smbios_cpuid_features;
+static uint16_t smbios_processor_characteristics = SMBIOS_PROCESSOR_UNKNOWN;
 
 DECLARE_BITMAP(smbios_have_binfile_bitmap, SMBIOS_MAX_TYPE + 1);
 DECLARE_BITMAP(smbios_have_fields_bitmap, SMBIOS_MAX_TYPE + 1);
@@ -741,7 +742,8 @@ static void smbios_build_type_4_table(MachineState *ms, unsigned instance,
 
     t->thread_count = (threads_per_socket > 255) ? 0xFF : threads_per_socket;
 
-    t->processor_characteristics = cpu_to_le16(0x02); /* Unknown */
+    t->processor_characteristics =
+        cpu_to_le16(smbios_processor_characteristics);
     t->processor_family2 = cpu_to_le16(type4.processor_family);
 
     if (tbl_len == SMBIOS_TYPE_4_LEN_V30) {
@@ -1031,6 +1033,11 @@ void smbios_set_cpuid(uint32_t version, uint32_t features)
 {
     smbios_cpuid_version = version;
     smbios_cpuid_features = features;
+}
+
+void smbios_set_processor_characteristics(uint16_t characteristics)
+{
+    smbios_processor_characteristics = characteristics;
 }
 
 #define SMBIOS_SET_DEFAULT(field, value)                                  \
