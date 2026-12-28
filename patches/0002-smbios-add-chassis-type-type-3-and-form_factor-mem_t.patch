@@ -1,20 +1,81 @@
-From 65fe9aebd3356b5d6c6969fbaed50d69f1142e73 Mon Sep 17 00:00:00 2001
+From fc434700aa43855b90bea3c68b8a02ab02d7a7ce Mon Sep 17 00:00:00 2001
 From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 05:43:12 -0500
-Subject: [PATCH 2/4] smbios: add chassis-type (type 3) and
- form_factor/mem_type (type 17)
+Subject: [PATCH] smbios: add chassis-type (type 3) and form_factor/mem_type
+ (type 17)
+
+Consolidates 65fe9aebd and ce520b147:
 
 - Type 3: optional chassis-type parameter (e.g., 3=Desktop, 10=Notebook)
 - Type 17: optional form_factor (9=DIMM, 13=SODIMM) and mem_type (24=DDR3, 26=DDR4, 34=DDR5), populating 64-bit bus width and Synchronous detail when mem_type is specified
+- Type 4: on x86, processor characteristics follow the guest CPU (64-bit, multi-core, hardware thread, execute protection, enhanced virtualization) instead of a fixed 0x02 (Unknown); no option
 ---
- hw/smbios/smbios.c | 38 +++++++++++++++++++++++++++++++++-----
- 1 file changed, 33 insertions(+), 5 deletions(-)
+ hw/i386/fw_cfg.c             | 30 +++++++++++++++++++++++
+ hw/smbios/smbios.c           | 47 +++++++++++++++++++++++++++++++-----
+ include/hw/firmware/smbios.h |  9 +++++++
+ 3 files changed, 80 insertions(+), 6 deletions(-)
 
+diff --git a/hw/i386/fw_cfg.c b/hw/i386/fw_cfg.c
+index 5903994a7..500e97490 100644
+--- a/hw/i386/fw_cfg.c
++++ b/hw/i386/fw_cfg.c
+@@ -61,6 +61,34 @@ void fw_cfg_add_e820(FWCfgState *fw_cfg)
+     fw_cfg_add_file(fw_cfg, "etc/e820", table, nr_e820 * sizeof(*table));
+ }
+ 
++#ifdef CONFIG_SMBIOS
++/* Describe the CPU the guest gets: its CPUID features and topology. */
++static uint16_t x86_smbios_processor_characteristics(const MachineState *ms,
++                                                     const CPUX86State *env)
++{
++    uint16_t characteristics = 0;
++
++    if (env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_LM) {
++        characteristics |= SMBIOS_PROCESSOR_64BIT;
++    }
++    if (machine_topo_get_cores_per_socket(ms) > 1) {
++        characteristics |= SMBIOS_PROCESSOR_MULTI_CORE;
++    }
++    if (ms->smp.threads > 1) {
++        characteristics |= SMBIOS_PROCESSOR_HW_THREAD;
++    }
++    if (env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_NX) {
++        characteristics |= SMBIOS_PROCESSOR_EXEC_PROTECTION;
++    }
++    if ((env->features[FEAT_1_ECX] & CPUID_EXT_VMX) ||
++        (env->features[FEAT_8000_0001_ECX] & CPUID_EXT3_SVM)) {
++        characteristics |= SMBIOS_PROCESSOR_ENHANCED_VIRT;
++    }
++
++    return characteristics;
++}
++#endif
++
+ void fw_cfg_build_smbios(PCMachineState *pcms, FWCfgState *fw_cfg,
+                          SmbiosEntryPointType ep_type)
+ {
+@@ -82,6 +110,8 @@ void fw_cfg_build_smbios(PCMachineState *pcms, FWCfgState *fw_cfg,
+ 
+     /* tell smbios about cpuid version and features */
+     smbios_set_cpuid(cpu->env.cpuid_version, cpu->env.features[FEAT_1_EDX]);
++    smbios_set_processor_characteristics(
++        x86_smbios_processor_characteristics(ms, &cpu->env));
+ 
+     if (pcmc->smbios_legacy_mode) {
+         smbios_tables = smbios_get_table_legacy(&smbios_tables_len,
 diff --git a/hw/smbios/smbios.c b/hw/smbios/smbios.c
-index 7d7141851..480436aec 100644
+index 7d7141851..cadcf8a1e 100644
 --- a/hw/smbios/smbios.c
 +++ b/hw/smbios/smbios.c
-@@ -62,7 +62,10 @@ static struct {
+@@ -49,6 +49,7 @@ static SmbiosEntryPoint ep;
+ static int smbios_type4_count = 0;
+ static bool smbios_have_defaults;
+ static uint32_t smbios_cpuid_version, smbios_cpuid_features;
++static uint16_t smbios_processor_characteristics = SMBIOS_PROCESSOR_UNKNOWN;
+ 
+ DECLARE_BITMAP(smbios_have_binfile_bitmap, SMBIOS_MAX_TYPE + 1);
+ DECLARE_BITMAP(smbios_have_fields_bitmap, SMBIOS_MAX_TYPE + 1);
+@@ -62,7 +63,10 @@ static struct {
  
  static struct {
      const char *manufacturer, *version, *serial, *asset, *sku;
@@ -26,7 +87,7 @@ index 7d7141851..480436aec 100644
  
  /*
   * SVVP requires max_speed and current_speed to be set and not being
-@@ -109,6 +112,8 @@ static struct {
+@@ -109,6 +113,8 @@ static struct {
  static struct {
      const char *loc_pfx, *bank, *manufacturer, *serial, *asset, *part;
      uint16_t speed;
@@ -35,7 +96,7 @@ index 7d7141851..480436aec 100644
  } type17;
  
  static QEnumLookup type41_kind_lookup = {
-@@ -282,6 +287,10 @@ static const QemuOptDesc qemu_smbios_type3_opts[] = {
+@@ -282,6 +288,10 @@ static const QemuOptDesc qemu_smbios_type3_opts[] = {
          .name = "sku",
          .type = QEMU_OPT_STRING,
          .help = "SKU number",
@@ -46,7 +107,7 @@ index 7d7141851..480436aec 100644
      },
      { /* end of list */ }
  };
-@@ -469,6 +478,14 @@ static const QemuOptDesc qemu_smbios_type17_opts[] = {
+@@ -469,6 +479,14 @@ static const QemuOptDesc qemu_smbios_type17_opts[] = {
          .name = "speed",
          .type = QEMU_OPT_NUMBER,
          .help = "maximum capable speed",
@@ -61,7 +122,7 @@ index 7d7141851..480436aec 100644
      },
      { /* end of list */ }
  };
-@@ -656,7 +673,7 @@ static void smbios_build_type_3_table(void)
+@@ -656,7 +674,7 @@ static void smbios_build_type_3_table(void)
      SMBIOS_BUILD_TABLE_PRE(3, T3_BASE, true); /* required */
  
      SMBIOS_TABLE_SET_STR(3, manufacturer_str, type3.manufacturer);
@@ -70,7 +131,17 @@ index 7d7141851..480436aec 100644
      SMBIOS_TABLE_SET_STR(3, version_str, type3.version);
      SMBIOS_TABLE_SET_STR(3, serial_number_str, type3.serial);
      SMBIOS_TABLE_SET_STR(3, asset_tag_number_str, type3.asset);
-@@ -892,13 +909,19 @@ static void smbios_build_type_17_table(unsigned instance, uint64_t size)
+@@ -724,7 +742,8 @@ static void smbios_build_type_4_table(MachineState *ms, unsigned instance,
+ 
+     t->thread_count = (threads_per_socket > 255) ? 0xFF : threads_per_socket;
+ 
+-    t->processor_characteristics = cpu_to_le16(0x02); /* Unknown */
++    t->processor_characteristics =
++        cpu_to_le16(smbios_processor_characteristics);
+     t->processor_family2 = cpu_to_le16(type4.processor_family);
+ 
+     if (tbl_len == SMBIOS_TYPE_4_LEN_V30) {
+@@ -892,13 +911,19 @@ static void smbios_build_type_17_table(unsigned instance, uint64_t size)
          t->size = cpu_to_le16(MAX_T17_STD_SZ);
          t->extended_size = cpu_to_le32(size_mb);
      }
@@ -93,7 +164,19 @@ index 7d7141851..480436aec 100644
      t->speed = cpu_to_le16(type17.speed);
      SMBIOS_TABLE_SET_STR(17, manufacturer_str, type17.manufacturer);
      SMBIOS_TABLE_SET_STR(17, serial_number_str, type17.serial);
-@@ -1465,6 +1488,9 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
+@@ -1010,6 +1035,11 @@ void smbios_set_cpuid(uint32_t version, uint32_t features)
+     smbios_cpuid_features = features;
+ }
+ 
++void smbios_set_processor_characteristics(uint16_t characteristics)
++{
++    smbios_processor_characteristics = characteristics;
++}
++
+ #define SMBIOS_SET_DEFAULT(field, value)                                  \
+     if (!field) {                                                         \
+         field = value;                                                    \
+@@ -1465,6 +1495,9 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
              save_opt(&type3.serial, opts, "serial");
              save_opt(&type3.asset, opts, "asset");
              save_opt(&type3.sku, opts, "sku");
@@ -103,7 +186,7 @@ index 7d7141851..480436aec 100644
              return;
          case 4:
              if (!qemu_opts_validate(opts, qemu_smbios_type4_opts, errp)) {
-@@ -1544,6 +1570,8 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
+@@ -1544,6 +1577,8 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
              save_opt(&type17.asset, opts, "asset");
              save_opt(&type17.part, opts, "part");
              type17.speed = qemu_opt_get_number(opts, "speed", 0);
@@ -112,6 +195,33 @@ index 7d7141851..480436aec 100644
              return;
          case 41: {
              struct type41_instance *t41_i;
+diff --git a/include/hw/firmware/smbios.h b/include/hw/firmware/smbios.h
+index 3ea732f4e..35a4c196b 100644
+--- a/include/hw/firmware/smbios.h
++++ b/include/hw/firmware/smbios.h
+@@ -182,6 +182,14 @@ struct smbios_type_3 {
+     /* contained elements follow */
+ } QEMU_PACKED;
+ 
++/* SMBIOS type 4 - Processor Characteristics (DSP0134, 7.5.9) */
++#define SMBIOS_PROCESSOR_UNKNOWN            (1 << 1)
++#define SMBIOS_PROCESSOR_64BIT              (1 << 2)
++#define SMBIOS_PROCESSOR_MULTI_CORE         (1 << 3)
++#define SMBIOS_PROCESSOR_HW_THREAD          (1 << 4)
++#define SMBIOS_PROCESSOR_EXEC_PROTECTION    (1 << 5)
++#define SMBIOS_PROCESSOR_ENHANCED_VIRT      (1 << 6)
++
+ /* SMBIOS type 4 - Processor Information (v2.6) */
+ struct smbios_type_4 {
+     struct smbios_structure_header header;
+@@ -333,6 +341,7 @@ void smbios_set_cpuid(uint32_t version, uint32_t features);
+ void smbios_set_defaults(const char *manufacturer, const char *product,
+                          const char *version);
+ void smbios_set_default_processor_family(uint16_t processor_family);
++void smbios_set_processor_characteristics(uint16_t characteristics);
+ uint8_t *smbios_get_table_legacy(size_t *length, Error **errp);
+ void smbios_get_tables(MachineState *ms,
+                        SmbiosEntryPointType ep_type,
 -- 
 2.56.1
 

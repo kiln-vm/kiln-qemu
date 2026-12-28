@@ -50,14 +50,15 @@ for Kiln, this repository replaces a pile of local edits with one tagged tree an
 
 The tree is upstream QEMU v11.1.4 (tag `upstream-v11.1.4`) with the five patches applied and the
 Kiln documentation added. Options added by patches 0002–0005 change nothing until you set them.
-Two changes are always active: the USB `SET_CONFIGURATION` fix of 0001, and the HDA codec vendor
-ID set by 0004 (see [PCI identity](#pci-identity-0004)).
+Three changes are always active: the USB `SET_CONFIGURATION` fix of 0001, the processor
+characteristics of 0002 (see [SMBIOS](#smbios-chassis-and-memory-devices-0002)), and the HDA codec
+vendor ID set by 0004 (see [PCI identity](#pci-identity-0004)).
 
 | | |
 | :--- | :--- |
-| Version | `v1.1.2` (2026-12-28), binary reports `QEMU emulator version 11.1.4 (v1.1.2)` |
+| Version | `v1.1.3` (2026-12-28), binary reports `QEMU emulator version 11.1.4 (v1.1.3)` |
 | Upstream base | QEMU `v11.1.4`, tag `upstream-v11.1.4` (commit `6d7abfe5d`) |
-| Patch series | 5 patches, 12 files, +1208 / −15 lines against the upstream tag |
+| Patch series | 5 patches, 14 files, +1255 / −16 lines against the upstream tag |
 | Build | `x86_64-softmmu` only, KVM, installed to `/opt/kiln-qemu` |
 | Language | C |
 | Platform | Linux x86_64 host; patch 0005 is Linux only |
@@ -67,7 +68,7 @@ ID set by 0004 (see [PCI identity](#pci-identity-0004)).
 | Patch | Subsystem | Files | Adds | Since |
 | :--- | :--- | :--- | :--- | :--- |
 | [0001](patches/0001-usb-host-return-STALL-on-invalid-SET_CONFIGURATION-p.patch) | USB passthrough | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` fix (no option) | v1.0.0, reworked v1.1.1 |
-| [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `hw/smbios/smbios.c` | `chassis-type`, `form_factor`, `mem_type` | v1.0.0 |
+| [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `smbios.c`, `smbios.h`, `fw_cfg.c` | `chassis-type`, `form_factor`, `mem_type`; processor characteristics (no option) | v1.0.0, extended v1.1.3 |
 | [0003](patches/0003-acpi-x86-add-x-oem-creator-id-x-fwcfg-acpi-and-x-acp.patch) | ACPI | `aml-build.c`, `acpi-build.c`, `x86.c` | `x-oem-creator-id`, `x-fwcfg-acpi`, `x-acpi-waet` | v1.0.0 |
 | [0004](patches/0004-pci-x86-hda-add-x-id-overrides-bridge-SSVID-support-.patch) | PCI / HDA | `pci.c`, `x86.c`, `nvme/ctrl.c`, `hda-codec.c` | `x-id-*`, `x-pci-subvendor-id`, `x-pci-subdevice-id` | v1.0.0 |
 | [0005](patches/0005-usb-host-add-input-report-observer-and-input-control.patch) | USB passthrough | `hw/usb/host-libusb.c` | `input-report-*`, `input-control-*` | v1.1.0, fixed v1.1.2 |
@@ -116,6 +117,11 @@ This patch has no option; it applies to every `usb-host` device.
   `34` DDR5. When it is set, the table also reports a 64-bit total and data width and the type
   detail `0x0080` (Synchronous). Unset, the type stays `0x07` (RAM) with type detail `0x02`
   (Other), as upstream.
+- **Processor characteristics (always active).** On x86 machines the characteristics word of the
+  Type 4 table (offset `0x26`) describes the CPU the guest gets: 64-bit, multi-core, hardware
+  thread, execute protection and enhanced virtualization (SVM or VMX) are each set only if the CPU
+  model and topology have them. Upstream always reports `0x02` (Unknown). With 8 cores, 2 threads
+  per core and SVM the value is `0x7C`.
 
 ### ACPI: table header and optional tables (0003)
 
@@ -211,7 +217,7 @@ Without a path no socket is created and reports reach the guest unchanged.
 
 - **Source.** `upstream-v11.1.4` is a single import commit of QEMU 11.1.4. Each patch in
   `patches/` is one subsystem change on top of it; `git am` of all five onto the tag gives the
-  same code as the `v1.1.2` tag (see [Development](#development)).
+  same code as the `v1.1.3` tag (see [Development](#development)).
 - **Patches.** Two touch USB passthrough (`hw/usb/host-libusb.c`), two touch firmware tables
   (SMBIOS, ACPI) and one touches PCI identity across `pci.c`, the x86 machine, NVMe and the HDA
   codec.
@@ -260,7 +266,7 @@ flowchart LR
 
 ## In action
 
-All output below was produced by the v1.1.2 binary and the `kiln` CLI; no guest was started.
+All output below was produced by the v1.1.3 binary and the `kiln` CLI; no guest was started.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-version-dark.svg">
@@ -298,11 +304,11 @@ Each release carries `kiln-qemu-<version>-linux-x86_64.tar.gz` (a stripped `qemu
 built with the configure line below), the five `.patch` files and `SHA256SUMS.txt`.
 
 ```bash
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.2/kiln-qemu-v1.1.2-linux-x86_64.tar.gz
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.2/SHA256SUMS.txt
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.3/kiln-qemu-v1.1.3-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.3/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-mkdir kiln-qemu-v1.1.2 && tar -xzf kiln-qemu-v1.1.2-linux-x86_64.tar.gz -C kiln-qemu-v1.1.2
-sudo install -Dm755 "$(find kiln-qemu-v1.1.2 -type f -name qemu-system-x86_64)" \
+mkdir kiln-qemu-v1.1.3 && tar -xzf kiln-qemu-v1.1.3-linux-x86_64.tar.gz -C kiln-qemu-v1.1.3
+sudo install -Dm755 "$(find kiln-qemu-v1.1.3 -type f -name qemu-system-x86_64)" \
   /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
@@ -326,7 +332,7 @@ Configure, build and install (this is the configuration the release binaries use
 
 ```bash
 git clone https://github.com/kiln-vm/kiln-qemu.git && cd kiln-qemu
-git checkout v1.1.2
+git checkout v1.1.3
 mkdir -p build && cd build
 ../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
@@ -340,8 +346,8 @@ sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
-The version string comes from `git describe`, so a build of the `v1.1.2` tag reports
-`11.1.4 (v1.1.2)`. Release binaries are additionally stripped.
+The version string comes from `git describe`, so a build of the `v1.1.3` tag reports
+`11.1.4 (v1.1.3)`. Release binaries are additionally stripped.
 
 ### Patches only
 
@@ -497,7 +503,7 @@ Control command, 32 bytes:
 | Repository | Role | Latest | Language |
 | :--- | :--- | :--- | :--- |
 | [kiln](https://github.com/kiln-vm/kiln) | Orchestrator: `kilnd` daemon + `kiln` CLI | v0.9.3 | Rust |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 subsystem patches | v1.1.2 | C |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 subsystem patches | v1.1.3 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | Dynamic OEM UEFI firmware (edk2-stable202611) | v1.1.1 | EDK II / Python |
 | [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.2.2 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows guest identity & consistency inspector | v1.2.0 | Go |
@@ -506,7 +512,7 @@ Control command, 32 bytes:
 
 - [docs/kiln-qemu/PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md): every added option (in Chinese).
 - [docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md): how to connect to the input observer and control sockets (in Chinese).
-- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md): v1.0.0 to v1.1.2 (in Chinese).
+- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md): v1.0.0 to v1.1.3 (in Chinese).
 - [patches/](patches/): the five patches with their commit messages.
 - [README.rst](README.rst) and [docs/](docs/): upstream QEMU's own documentation.
 - [Releases](https://github.com/kiln-vm/kiln-qemu/releases): binaries, patches and checksums per version.
@@ -514,8 +520,9 @@ Control command, 32 bytes:
 ## Development
 
 The series is maintained as one commit per subsystem on top of the upstream tag; follow-up fixes
-are folded into the patch they fix (0001 combines `fbcc2ece6` and `e4aeac842`, 0005 combines
-`d5a8ab524`, `7908fdaa6`, `81ca850a2` and `2ecb152af`).
+are folded into the patch they fix (0001 combines `fbcc2ece6` and `e4aeac842`, 0002 combines
+`65fe9aebd` and `ce520b147`, 0005 combines `d5a8ab524`, `7908fdaa6`, `81ca850a2` and
+`2ecb152af`).
 
 ```mermaid
 flowchart LR
@@ -533,13 +540,13 @@ git worktree add -b series-check ../series-check upstream-v11.1.4
 cd ../series-check
 git am ../kiln-qemu/patches/*.patch
 git diff --shortstat upstream-v11.1.4
-git diff --quiet v1.1.2 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
+git diff --quiet v1.1.3 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
 ```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-series-check-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/term-series-check-light.svg">
-  <img alt="Terminal: git am of patches 0001 to 0005 onto upstream-v11.1.4 reproduces the v1.1.2 tree" src="docs/kiln-qemu/images/term-series-check-light.svg">
+  <img alt="Terminal: git am of patches 0001 to 0005 onto upstream-v11.1.4 reproduces the v1.1.3 tree" src="docs/kiln-qemu/images/term-series-check-light.svg">
 </picture>
 
 ## Project layout
@@ -557,11 +564,12 @@ kiln-qemu/
 ├── hw/smbios/smbios.c           # 0002
 ├── hw/acpi/aml-build.c          # 0003
 ├── hw/i386/acpi-build.c         # 0003
+├── hw/i386/fw_cfg.c             # 0002
 ├── hw/i386/x86.c                # 0003, 0004
 ├── hw/pci/pci.c                 # 0004
 ├── hw/nvme/ctrl.c               # 0004
 ├── hw/audio/hda-codec.c         # 0004
-├── include/hw/…                 # 0003, 0004 headers
+├── include/hw/…                 # 0002–0004 headers
 ├── README.md                    # this file
 └── README.zh-CN.md              # Chinese version
 ```

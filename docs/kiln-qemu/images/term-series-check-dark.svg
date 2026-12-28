@@ -32,7 +32,7 @@
 <text x="20" y="242.875" class="mono" font-size="12.5" xml:space="preserve"><tspan fill="#e6edf3">Applying: pci/x86/hda: add x-id-* overrides, bridge SSVID support, and machine subvendor</tspan></text>
 <text x="20" y="262.25" class="mono" font-size="12.5" xml:space="preserve"><tspan fill="#e6edf3">Applying: usb-host: add input report observer and input control bridge</tspan></text>
 <text x="20" y="281.625" class="mono" font-size="12.5" xml:space="preserve"><tspan font-weight="700" fill="#3fb950">$ </tspan><tspan fill="#e6edf3">git diff --shortstat upstream-v11.1.4</tspan></text>
-<text x="20" y="301" class="mono" font-size="12.5" xml:space="preserve"><tspan fill="#e6edf3"> 12 files changed, </tspan><tspan fill="#3fb950">1208 insertions(+)</tspan><tspan fill="#e6edf3">, </tspan><tspan fill="#ff7b72">15 deletions(-)</tspan></text>
-<text x="20" y="320.375" class="mono" font-size="12.5" xml:space="preserve"><tspan font-weight="700" fill="#3fb950">$ </tspan><tspan fill="#e6edf3">git diff --quiet v1.1.2 -- . &#x27;:!patches&#x27; &#x27;:!docs/kiln-qemu&#x27; &#x27;:!README*&#x27; &amp;&amp; echo identical</tspan></text>
+<text x="20" y="301" class="mono" font-size="12.5" xml:space="preserve"><tspan fill="#e6edf3"> 14 files changed, </tspan><tspan fill="#3fb950">1255 insertions(+)</tspan><tspan fill="#e6edf3">, </tspan><tspan fill="#ff7b72">16 deletions(-)</tspan></text>
+<text x="20" y="320.375" class="mono" font-size="12.5" xml:space="preserve"><tspan font-weight="700" fill="#3fb950">$ </tspan><tspan fill="#e6edf3">git diff --quiet v1.1.3 -- . &#x27;:!patches&#x27; &#x27;:!docs/kiln-qemu&#x27; &#x27;:!README*&#x27; &amp;&amp; echo identical</tspan></text>
 <text x="20" y="339.75" class="mono" font-size="12.5" xml:space="preserve"><tspan fill="#3fb950">identical</tspan></text>
 </svg>

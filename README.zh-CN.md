@@ -40,14 +40,14 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 ## 概览
 
 源码树是上游 QEMU v11.1.4（标签 `upstream-v11.1.4`）打上 5 个补丁，再加上 Kiln 的文档。
-0002–0005 新增的参数不设置就不起作用。有两处改动始终生效：0001 的 USB `SET_CONFIGURATION` 修复，
-以及 0004 设定的 HDA 编解码器厂商 ID（见 [PCI 标识](#pci-标识-0004)）。
+0002–0005 新增的参数不设置就不起作用。有三处改动始终生效：0001 的 USB `SET_CONFIGURATION` 修复，
+0002 的处理器特征（见 [SMBIOS](#smbios-机箱与内存设备-0002)），以及 0004 设定的 HDA 编解码器厂商 ID（见 [PCI 标识](#pci-标识-0004)）。
 
 | | |
 | :--- | :--- |
-| 版本 | `v1.1.2`（2026-12-28），二进制显示 `QEMU emulator version 11.1.4 (v1.1.2)` |
+| 版本 | `v1.1.3`（2026-12-28），二进制显示 `QEMU emulator version 11.1.4 (v1.1.3)` |
 | 上游基线 | QEMU `v11.1.4`，标签 `upstream-v11.1.4`（提交 `6d7abfe5d`） |
-| 补丁集 | 5 个补丁，相对上游标签改动 12 个文件，+1208 / −15 行 |
+| 补丁集 | 5 个补丁，相对上游标签改动 14 个文件，+1255 / −16 行 |
 | 构建 | 仅 `x86_64-softmmu`，启用 KVM，安装到 `/opt/kiln-qemu` |
 | 语言 | C |
 | 平台 | Linux x86_64 宿主机；补丁 0005 仅限 Linux |
@@ -57,7 +57,7 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 | 补丁 | 子系统 | 文件 | 新增内容 | 引入版本 |
 | :--- | :--- | :--- | :--- | :--- |
 | [0001](patches/0001-usb-host-return-STALL-on-invalid-SET_CONFIGURATION-p.patch) | USB 直通 | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` 修复（无参数） | v1.0.0，v1.1.1 重做 |
-| [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `hw/smbios/smbios.c` | `chassis-type`、`form_factor`、`mem_type` | v1.0.0 |
+| [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `smbios.c`、`smbios.h`、`fw_cfg.c` | `chassis-type`、`form_factor`、`mem_type`；处理器特征（无参数） | v1.0.0，v1.1.3 增补 |
 | [0003](patches/0003-acpi-x86-add-x-oem-creator-id-x-fwcfg-acpi-and-x-acp.patch) | ACPI | `aml-build.c`、`acpi-build.c`、`x86.c` | `x-oem-creator-id`、`x-fwcfg-acpi`、`x-acpi-waet` | v1.0.0 |
 | [0004](patches/0004-pci-x86-hda-add-x-id-overrides-bridge-SSVID-support-.patch) | PCI / HDA | `pci.c`、`x86.c`、`nvme/ctrl.c`、`hda-codec.c` | `x-id-*`、`x-pci-subvendor-id`、`x-pci-subdevice-id` | v1.0.0 |
 | [0005](patches/0005-usb-host-add-input-report-observer-and-input-control.patch) | USB 直通 | `hw/usb/host-libusb.c` | `input-report-*`、`input-control-*` | v1.1.0，v1.1.2 修复 |
@@ -98,6 +98,9 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 - **`-smbios type=17,mem_type=<n>`** 设置内存类型，例如 `24` DDR3、`26` DDR4、`34` DDR5。设置后表中还会写入
   64 位总位宽与数据位宽，类型细节为 `0x0080`（Synchronous）。不设置时与上游相同：类型 `0x07`（RAM），
   类型细节 `0x02`（Other）。
+- **处理器特征（始终生效）。** 在 x86 机器上，Type 4 表的特征字（偏移 `0x26`）按客户机实际得到的 CPU 填写：
+  64 位、多核、多线程、执行保护、虚拟化扩展（SVM 或 VMX），CPU 型号和拓扑里有的才置位。上游固定为 `0x02`（Unknown）。
+  8 核、每核 2 线程并带 SVM 时，值为 `0x7C`。
 
 ### ACPI 表头与可选表 0003
 
@@ -174,7 +177,7 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 </picture>
 
 - **源码。** `upstream-v11.1.4` 是导入 QEMU 11.1.4 的单个提交。`patches/` 里每个补丁是其上的一个子系统改动；
-  把 5 个补丁 `git am` 到该标签上，得到的代码与 `v1.1.2` 标签相同（见 [开发](#开发)）。
+  把 5 个补丁 `git am` 到该标签上，得到的代码与 `v1.1.3` 标签相同（见 [开发](#开发)）。
 - **补丁。** 两个改 USB 直通（`hw/usb/host-libusb.c`），两个改固件表（SMBIOS、ACPI），一个改 PCI 标识，
   涉及 `pci.c`、x86 机器、NVMe 与 HDA 编解码器。
 - **构建。** 一个 `x86_64-softmmu`、启用 KVM 的 `qemu-system-x86_64`，装在 `/opt/kiln-qemu/bin/`，
@@ -221,7 +224,7 @@ flowchart LR
 
 ## 运行效果
 
-以下输出均来自 v1.1.2 二进制与 `kiln` 命令行，没有启动任何客户机。
+以下输出均来自 v1.1.3 二进制与 `kiln` 命令行，没有启动任何客户机。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-version-dark.svg">
@@ -259,11 +262,11 @@ flowchart LR
 `qemu-system-x86_64`）、5 个 `.patch` 文件和 `SHA256SUMS.txt`。
 
 ```bash
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.2/kiln-qemu-v1.1.2-linux-x86_64.tar.gz
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.2/SHA256SUMS.txt
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.3/kiln-qemu-v1.1.3-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.3/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-mkdir kiln-qemu-v1.1.2 && tar -xzf kiln-qemu-v1.1.2-linux-x86_64.tar.gz -C kiln-qemu-v1.1.2
-sudo install -Dm755 "$(find kiln-qemu-v1.1.2 -type f -name qemu-system-x86_64)" \
+mkdir kiln-qemu-v1.1.3 && tar -xzf kiln-qemu-v1.1.3-linux-x86_64.tar.gz -C kiln-qemu-v1.1.3
+sudo install -Dm755 "$(find kiln-qemu-v1.1.3 -type f -name qemu-system-x86_64)" \
   /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
@@ -287,7 +290,7 @@ sudo apt install -y build-essential ninja-build meson pkg-config python3 python3
 
 ```bash
 git clone https://github.com/kiln-vm/kiln-qemu.git && cd kiln-qemu
-git checkout v1.1.2
+git checkout v1.1.3
 mkdir -p build && cd build
 ../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
@@ -301,7 +304,7 @@ sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
-版本字符串取自 `git describe`，所以从 `v1.1.2` 标签构建的二进制显示 `11.1.4 (v1.1.2)`。发行版二进制另外做了 `strip`。
+版本字符串取自 `git describe`，所以从 `v1.1.3` 标签构建的二进制显示 `11.1.4 (v1.1.3)`。发行版二进制另外做了 `strip`。
 
 ### 只用补丁
 
@@ -424,7 +427,7 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 | 仓库 | 角色 | 最新版本 | 语言 |
 | :--- | :--- | :--- | :--- |
 | [kiln](https://github.com/kiln-vm/kiln) | 编排器：`kilnd` 守护进程 + `kiln` 命令行 | v0.9.3 | Rust |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 个子系统补丁 | v1.1.2 | C |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 个子系统补丁 | v1.1.3 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | 动态 OEM UEFI 固件（edk2-stable202611） | v1.1.1 | EDK II / Python |
 | [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 插件：一致的 OEM 硬件身份 | v1.2.2 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows 客户机身份与一致性检查工具 | v1.2.0 | Go |
@@ -433,7 +436,7 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 
 - [docs/kiln-qemu/PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md)：所有新增参数。
 - [docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md)：输入观测与控制的对接说明。
-- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md)：v1.0.0 至 v1.1.2 的变更。
+- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md)：v1.0.0 至 v1.1.3 的变更。
 - [patches/](patches/)：5 个补丁及其提交说明。
 - [README.rst](README.rst) 与 [docs/](docs/)：上游 QEMU 自带的文档（英文）。
 - [Releases](https://github.com/kiln-vm/kiln-qemu/releases)：各版本的二进制、补丁与校验值。
@@ -441,7 +444,7 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 ## 开发
 
 补丁集按“每个子系统一个提交”维护在上游标签之上，后续修复并入它所修的那个补丁（0001 合并了 `fbcc2ece6`
-与 `e4aeac842`，0005 合并了 `d5a8ab524`、`7908fdaa6`、`81ca850a2` 与 `2ecb152af`）。
+与 `e4aeac842`，0002 合并了 `65fe9aebd` 与 `ce520b147`，0005 合并了 `d5a8ab524`、`7908fdaa6`、`81ca850a2` 与 `2ecb152af`）。
 
 ```mermaid
 flowchart LR
@@ -459,13 +462,13 @@ git worktree add -b series-check ../series-check upstream-v11.1.4
 cd ../series-check
 git am ../kiln-qemu/patches/*.patch
 git diff --shortstat upstream-v11.1.4
-git diff --quiet v1.1.2 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
+git diff --quiet v1.1.3 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
 ```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-series-check-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/term-series-check-light.svg">
-  <img alt="终端：把补丁 0001 到 0005 git am 到 upstream-v11.1.4 后与 v1.1.2 源码一致" src="docs/kiln-qemu/images/term-series-check-light.svg">
+  <img alt="终端：把补丁 0001 到 0005 git am 到 upstream-v11.1.4 后与 v1.1.3 源码一致" src="docs/kiln-qemu/images/term-series-check-light.svg">
 </picture>
 
 ## 目录结构
@@ -483,11 +486,12 @@ kiln-qemu/
 ├── hw/smbios/smbios.c           # 0002
 ├── hw/acpi/aml-build.c          # 0003
 ├── hw/i386/acpi-build.c         # 0003
+├── hw/i386/fw_cfg.c             # 0002
 ├── hw/i386/x86.c                # 0003、0004
 ├── hw/pci/pci.c                 # 0004
 ├── hw/nvme/ctrl.c               # 0004
 ├── hw/audio/hda-codec.c         # 0004
-├── include/hw/…                 # 0003、0004 的头文件
+├── include/hw/…                 # 0002–0004 的头文件
 ├── README.md                    # 英文说明
 └── README.zh-CN.md              # 本文件
 ```
