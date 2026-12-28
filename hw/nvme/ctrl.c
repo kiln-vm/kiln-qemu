@@ -9162,19 +9162,19 @@ static bool nvme_init_pci(NvmeCtrl *n, PCIDevice *pci_dev, Error **errp)
     pci_conf[PCI_INTERRUPT_PIN] = pci_is_vf(pci_dev) ? 0 : 1;
     pci_config_set_prog_interface(pci_conf, 0x2);
 
-    if (pci_dev->x_vendor_id || pci_dev->x_device_id) {
-        if (pci_dev->x_vendor_id) {
-            pci_config_set_vendor_id(pci_conf, pci_dev->x_vendor_id);
-        }
-        if (pci_dev->x_device_id) {
-            pci_config_set_device_id(pci_conf, pci_dev->x_device_id);
-        }
-    } else if (n->params.use_intel_id) {
+    if (n->params.use_intel_id) {
         pci_config_set_vendor_id(pci_conf, PCI_VENDOR_ID_INTEL);
         pci_config_set_device_id(pci_conf, PCI_DEVICE_ID_INTEL_NVME);
     } else {
         pci_config_set_vendor_id(pci_conf, PCI_VENDOR_ID_REDHAT);
         pci_config_set_device_id(pci_conf, PCI_DEVICE_ID_REDHAT_NVME);
+    }
+    /* nvme_init_ctrl() copies the vendor ID into Identify Controller */
+    if (pci_dev->x_vendor_id) {
+        pci_config_set_vendor_id(pci_conf, pci_dev->x_vendor_id);
+    }
+    if (pci_dev->x_device_id) {
+        pci_config_set_device_id(pci_conf, pci_dev->x_device_id);
     }
 
     pci_config_set_class(pci_conf, PCI_CLASS_STORAGE_EXPRESS);

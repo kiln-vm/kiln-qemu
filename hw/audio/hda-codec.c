@@ -118,7 +118,7 @@ static void hda_codec_parse_fmt(uint32_t format, struct audsettings *as)
 
 /* some defines */
 
-#define QEMU_HDA_ID_VENDOR  0x10ec
+#define QEMU_HDA_ID_VENDOR  0x1af4
 #define QEMU_HDA_PCM_FORMATS (AC_SUPPCM_BITS_16 |       \
                               0x1fc /* 16 -> 96 kHz */)
 #define QEMU_HDA_AMP_NONE    (0)
@@ -187,6 +187,10 @@ struct HDAAudioState {
     /* properties */
     uint32_t debug;
     bool     mixer;
+    uint16_t x_vendor_id;
+    uint16_t x_device_id;
+    uint16_t x_subvendor_id;
+    uint16_t x_subdevice_id;
 };
 
 static inline uint32_t hda_bytes_per_second(HDAAudioStream *st)
@@ -445,6 +449,18 @@ static void hda_audio_setup(HDAAudioStream *st)
     }
 }
 
+/* Replace the halves of a codec ID whose x-id-* property is not 0 */
+static uint32_t hda_audio_id(uint32_t id, uint16_t vendor, uint16_t device)
+{
+    if (vendor) {
+        id = deposit32(id, 16, 16, vendor);
+    }
+    if (device) {
+        id = deposit32(id, 0, 16, device);
+    }
+    return id;
+}
+
 static void hda_audio_command(HDACodecDevice *hda, uint32_t nid, uint32_t data)
 {
     HDAAudioState *a = HDA_AUDIO(hda);
@@ -477,10 +493,19 @@ static void hda_audio_command(HDACodecDevice *hda, uint32_t nid, uint32_t data)
         if (param == NULL) {
             goto fail;
         }
-        hda_codec_response(hda, true, param->val);
+        response = param->val;
+        if (payload == AC_PAR_VENDOR_ID) {
+            response = hda_audio_id(response, a->x_vendor_id, a->x_device_id);
+        } else if (payload == AC_PAR_SUBSYSTEM_ID) {
+            response = hda_audio_id(response, a->x_subvendor_id,
+                                    a->x_subdevice_id);
+        }
+        hda_codec_response(hda, true, response);
         break;
     case AC_VERB_GET_SUBSYSTEM_ID:
-        hda_codec_response(hda, true, a->desc->iid);
+        response = hda_audio_id(a->desc->iid, a->x_subvendor_id,
+                                a->x_subdevice_id);
+        hda_codec_response(hda, true, response);
         break;
 
     /* all functions */
@@ -800,6 +825,10 @@ static const Property hda_audio_properties[] = {
     DEFINE_AUDIO_PROPERTIES(HDAAudioState, audio_be),
     DEFINE_PROP_UINT32("debug", HDAAudioState, debug,   0),
     DEFINE_PROP_BOOL("mixer", HDAAudioState, mixer,  true),
+    DEFINE_PROP_UINT16("x-id-vendor", HDAAudioState, x_vendor_id, 0),
+    DEFINE_PROP_UINT16("x-id-device", HDAAudioState, x_device_id, 0),
+    DEFINE_PROP_UINT16("x-id-subvendor", HDAAudioState, x_subvendor_id, 0),
+    DEFINE_PROP_UINT16("x-id-subdevice", HDAAudioState, x_subdevice_id, 0),
 };
 
 static void hda_audio_init_output(HDACodecDevice *hda, Error **errp)
