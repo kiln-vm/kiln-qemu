@@ -113,6 +113,24 @@ input-control-y-offset = "4"
 偏移重叠或超出报告长度时，QEMU 打印警告并关闭控制接口，鼠标照常使用。**位宽或偏移填错但没有越界时检查不出来**，
 客户机里的鼠标会乱跳。
 
+默认值只是占位，不对应某一只鼠标，使用控制接口时要逐项填写。下面两只的数据读自实物的报告描述符，还没有用控制接口实测：
+
+| 参数 | 默认值 | ATK 8K 接收器（`373b:101b`） | 罗技 Lightspeed 接收器（`046d:c539`，G Pro） |
+| :--- | :--- | :--- | :--- |
+| `input-control-endpoint` | `0x81` | `0x83` | `0x82` |
+| `input-control-report-length` | `8` | `7` | `9` |
+| `input-control-delta-bits` | `16` | `16` | `16` |
+| `input-control-buttons-offset` | `0` | `0` | `1` |
+| `input-control-x-offset` | `2` | `1` | `3` |
+| `input-control-y-offset` | `4` | `3` | `5` |
+| `input-control-wheel-offset` | `1` | `5` | `7` |
+| Report ID | — | 无 | `2` |
+
+- **一个接收器可能有多个鼠标端点。** ATK 的 `0x82` 也声明了鼠标报告，格式不同；`0x83` 的轮询间隔是 0.125 ms，`0x82` 是 1 ms。
+  先用观测接口（`input-report-endpoint` 设为 `0`）移动鼠标，看报告来自哪个端点；换过回报率后再看一次。
+- **带 Report ID 的鼠标，启动后要先动一下。** QEMU 用最近一份真实报告作模板合成报告；还没有收到过报告时模板全为零，
+  Report ID 也是零，客户机会忽略。
+
 ## 5. 连接、断开与权限
 
 | 情况 | 表现 | 客户端怎么做 |
