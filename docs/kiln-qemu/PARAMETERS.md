@@ -30,7 +30,7 @@
 
 ## 4. USB 透传输入观测与控制桥接（补丁 0005，仅 Linux）
 
-均挂载在 `-device usb-host,...` 上，未设置套接字路径时默认完全关闭：
+均挂载在 `-device usb-host,...` 上，未设置套接字路径时默认完全关闭。帧格式、连接规则和示例见 [INPUT-SOCKETS.md](INPUT-SOCKETS.md)。
 
 - **输入报告观测（`AF_UNIX SOCK_STREAM` 服务端）**：
   - `input-report-socket=<path>`：监听并向连接的观测客户端推送 96 字节二进制输入报告帧（32 字节 `RFI1` 头 + 64 字节报告数据）。

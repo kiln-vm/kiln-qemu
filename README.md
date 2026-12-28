@@ -55,9 +55,9 @@ ID set by 0004 (see [PCI identity](#pci-identity-0004)).
 
 | | |
 | :--- | :--- |
-| Version | `v1.1.1` (2026-12-23), binary reports `QEMU emulator version 11.1.4 (v1.1.1)` |
+| Version | `v1.1.2` (2026-12-28), binary reports `QEMU emulator version 11.1.4 (v1.1.2)` |
 | Upstream base | QEMU `v11.1.4`, tag `upstream-v11.1.4` (commit `6d7abfe5d`) |
-| Patch series | 5 patches, 12 files, +1132 / −15 lines against the upstream tag |
+| Patch series | 5 patches, 12 files, +1208 / −15 lines against the upstream tag |
 | Build | `x86_64-softmmu` only, KVM, installed to `/opt/kiln-qemu` |
 | Language | C |
 | Platform | Linux x86_64 host; patch 0005 is Linux only |
@@ -70,7 +70,7 @@ ID set by 0004 (see [PCI identity](#pci-identity-0004)).
 | [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `hw/smbios/smbios.c` | `chassis-type`, `form_factor`, `mem_type` | v1.0.0 |
 | [0003](patches/0003-acpi-x86-add-x-oem-creator-id-x-fwcfg-acpi-and-x-acp.patch) | ACPI | `aml-build.c`, `acpi-build.c`, `x86.c` | `x-oem-creator-id`, `x-fwcfg-acpi`, `x-acpi-waet` | v1.0.0 |
 | [0004](patches/0004-pci-x86-hda-add-x-id-overrides-bridge-SSVID-support-.patch) | PCI / HDA | `pci.c`, `x86.c`, `nvme/ctrl.c`, `hda-codec.c` | `x-id-*`, `x-pci-subvendor-id`, `x-pci-subdevice-id` | v1.0.0 |
-| [0005](patches/0005-usb-host-add-input-report-observer-and-input-control.patch) | USB passthrough | `hw/usb/host-libusb.c` | `input-report-*`, `input-control-*` | v1.1.0 |
+| [0005](patches/0005-usb-host-add-input-report-observer-and-input-control.patch) | USB passthrough | `hw/usb/host-libusb.c` | `input-report-*`, `input-control-*` | v1.1.0, fixed v1.1.2 |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/patch-matrix-dark.svg">
@@ -169,8 +169,8 @@ Without a path no socket is created and reports reach the guest unchanged.
   `SOCK_STREAM` socket at the given path (an existing file there is removed first). For every
   completed interrupt IN transfer it sends one 96-byte frame: a 32-byte `RFI1` header (time,
   sequence, vendor/product ID, bus, address, endpoint, length) and up to 64 bytes of the report.
-  One client at a time is served; it is accepted when the next report arrives. Sends never block:
-  a frame is dropped when no client is connected or the socket is full, and the sent/dropped
+  One client at a time is served, others wait. Sends never block: a frame is dropped when no
+  client is connected or the socket is full, the connection stays open, and the sent/dropped
   counts are logged when the device goes away. `input-report-endpoint` limits the frames to one
   IN endpoint (`0x81`–`0x8f`); `0` (default) means all.
 - **Input control bridge (`input-control-socket`).** `usb-host` binds an `AF_UNIX` `SOCK_DGRAM`
@@ -179,10 +179,11 @@ Without a path no socket is created and reports reach the guest unchanged.
   Pending motion is kept within ±4096 and added to the next report from the configured interrupt
   IN endpoint (`input-control-endpoint`, default `0x81`), at most `input-control-max-step` per
   axis per report and saturating at the field's range; a held primary button is OR-ed into the
-  buttons byte until an up command or the TTL ends it.
+  buttons byte until an up command or the TTL ends it, also while the device is idle.
 - **Synthetic reports.** If motion or a button change is pending and the device has not sent a
   report, the bridge cancels the waiting IN transfer and answers it with a report built from the
-  last real report, with X, Y and wheel set to zero and the pending values applied.
+  last real report, with X, Y and wheel set to zero and the pending values applied, until the
+  pending motion is used up.
 - **Configurable layout.** Report length (1–64), X/Y width (8, 12 or 16 bits), X/Y, wheel and
   buttons offsets, and the primary-button mask are properties. `12` selects the packed layout
   used by some high polling-rate receivers, where X and Y share a middle byte. The layout is
@@ -191,8 +192,8 @@ Without a path no socket is created and reports reach the guest unchanged.
 - **Counters.** `input-control-received`, `-applied`, `-rejected`, `-expired`, `-synthetic`,
   `-wake-failures`, `-pending-x`, `-pending-y` and `-last-sequence` are QOM properties that can be
   read with QMP `qom-get`.
-- **Socket permissions.** The control socket is created with mode `0666`, so who can send commands
-  is decided by the permissions of the directory you put it in.
+- **Socket permissions.** Both sockets are created with mode `0666`, so who can use them is
+  decided by the permissions of the directory you put them in.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/report-layouts-dark.svg">
@@ -210,7 +211,7 @@ Without a path no socket is created and reports reach the guest unchanged.
 
 - **Source.** `upstream-v11.1.4` is a single import commit of QEMU 11.1.4. Each patch in
   `patches/` is one subsystem change on top of it; `git am` of all five onto the tag gives the
-  same code as the `v1.1.1` tag (see [Development](#development)).
+  same code as the `v1.1.2` tag (see [Development](#development)).
 - **Patches.** Two touch USB passthrough (`hw/usb/host-libusb.c`), two touch firmware tables
   (SMBIOS, ACPI) and one touches PCI identity across `pci.c`, the x86 machine, NVMe and the HDA
   codec.
@@ -259,7 +260,7 @@ flowchart LR
 
 ## In action
 
-All output below was produced by the v1.1.1 binary and the `kiln` CLI; no guest was started.
+All output below was produced by the v1.1.2 binary and the `kiln` CLI; no guest was started.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-version-dark.svg">
@@ -297,11 +298,11 @@ Each release carries `kiln-qemu-<version>-linux-x86_64.tar.gz` (a stripped `qemu
 built with the configure line below), the five `.patch` files and `SHA256SUMS.txt`.
 
 ```bash
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.1/kiln-qemu-v1.1.1-linux-x86_64.tar.gz
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.1/SHA256SUMS.txt
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.2/kiln-qemu-v1.1.2-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.2/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-mkdir kiln-qemu-v1.1.1 && tar -xzf kiln-qemu-v1.1.1-linux-x86_64.tar.gz -C kiln-qemu-v1.1.1
-sudo install -Dm755 "$(find kiln-qemu-v1.1.1 -type f -name qemu-system-x86_64)" \
+mkdir kiln-qemu-v1.1.2 && tar -xzf kiln-qemu-v1.1.2-linux-x86_64.tar.gz -C kiln-qemu-v1.1.2
+sudo install -Dm755 "$(find kiln-qemu-v1.1.2 -type f -name qemu-system-x86_64)" \
   /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
@@ -325,7 +326,7 @@ Configure, build and install (this is the configuration the release binaries use
 
 ```bash
 git clone https://github.com/kiln-vm/kiln-qemu.git && cd kiln-qemu
-git checkout v1.1.1
+git checkout v1.1.2
 mkdir -p build && cd build
 ../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
@@ -339,8 +340,8 @@ sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
-The version string comes from `git describe`, so a build of the `v1.1.1` tag reports
-`11.1.4 (v1.1.1)`. Release binaries are additionally stripped.
+The version string comes from `git describe`, so a build of the `v1.1.2` tag reports
+`11.1.4 (v1.1.2)`. Release binaries are additionally stripped.
 
 ### Patches only
 
@@ -451,6 +452,9 @@ Read-only in practice (read with `qom-get`): `input-control-pending-x`, `-pendin
 
 ### Wire formats (0005)
 
+Connection rules and example clients: [docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md)
+(in Chinese).
+
 All fields are little-endian. Times are nanoseconds of QEMU's `QEMU_CLOCK_REALTIME`, which is
 `CLOCK_MONOTONIC` on Linux.
 
@@ -493,7 +497,7 @@ Control command, 32 bytes:
 | Repository | Role | Latest | Language |
 | :--- | :--- | :--- | :--- |
 | [kiln](https://github.com/kiln-vm/kiln) | Orchestrator: `kilnd` daemon + `kiln` CLI | v0.9.3 | Rust |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 subsystem patches | v1.1.1 | C |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 subsystem patches | v1.1.2 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | Dynamic OEM UEFI firmware (edk2-stable202611) | v1.1.1 | EDK II / Python |
 | [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.2.2 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows guest identity & consistency inspector | v1.2.0 | Go |
@@ -501,7 +505,8 @@ Control command, 32 bytes:
 ## Documentation
 
 - [docs/kiln-qemu/PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md): every added option (in Chinese).
-- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md): v1.0.0, v1.1.0, v1.1.1 (in Chinese).
+- [docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md): how to connect to the input observer and control sockets (in Chinese).
+- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md): v1.0.0 to v1.1.2 (in Chinese).
 - [patches/](patches/): the five patches with their commit messages.
 - [README.rst](README.rst) and [docs/](docs/): upstream QEMU's own documentation.
 - [Releases](https://github.com/kiln-vm/kiln-qemu/releases): binaries, patches and checksums per version.
@@ -510,7 +515,7 @@ Control command, 32 bytes:
 
 The series is maintained as one commit per subsystem on top of the upstream tag; follow-up fixes
 are folded into the patch they fix (0001 combines `fbcc2ece6` and `e4aeac842`, 0005 combines
-`d5a8ab524`, `7908fdaa6` and `81ca850a2`).
+`d5a8ab524`, `7908fdaa6`, `81ca850a2` and `2ecb152af`).
 
 ```mermaid
 flowchart LR
@@ -528,13 +533,13 @@ git worktree add -b series-check ../series-check upstream-v11.1.4
 cd ../series-check
 git am ../kiln-qemu/patches/*.patch
 git diff --shortstat upstream-v11.1.4
-git diff --quiet v1.1.1 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
+git diff --quiet v1.1.2 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
 ```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-series-check-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/term-series-check-light.svg">
-  <img alt="Terminal: git am of patches 0001 to 0005 onto upstream-v11.1.4 reproduces the v1.1.1 tree" src="docs/kiln-qemu/images/term-series-check-light.svg">
+  <img alt="Terminal: git am of patches 0001 to 0005 onto upstream-v11.1.4 reproduces the v1.1.2 tree" src="docs/kiln-qemu/images/term-series-check-light.svg">
 </picture>
 
 ## Project layout

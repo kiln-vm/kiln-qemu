@@ -45,9 +45,9 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 
 | | |
 | :--- | :--- |
-| 版本 | `v1.1.1`（2026-12-23），二进制显示 `QEMU emulator version 11.1.4 (v1.1.1)` |
+| 版本 | `v1.1.2`（2026-12-28），二进制显示 `QEMU emulator version 11.1.4 (v1.1.2)` |
 | 上游基线 | QEMU `v11.1.4`，标签 `upstream-v11.1.4`（提交 `6d7abfe5d`） |
-| 补丁集 | 5 个补丁，相对上游标签改动 12 个文件，+1132 / −15 行 |
+| 补丁集 | 5 个补丁，相对上游标签改动 12 个文件，+1208 / −15 行 |
 | 构建 | 仅 `x86_64-softmmu`，启用 KVM，安装到 `/opt/kiln-qemu` |
 | 语言 | C |
 | 平台 | Linux x86_64 宿主机；补丁 0005 仅限 Linux |
@@ -60,7 +60,7 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 | [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `hw/smbios/smbios.c` | `chassis-type`、`form_factor`、`mem_type` | v1.0.0 |
 | [0003](patches/0003-acpi-x86-add-x-oem-creator-id-x-fwcfg-acpi-and-x-acp.patch) | ACPI | `aml-build.c`、`acpi-build.c`、`x86.c` | `x-oem-creator-id`、`x-fwcfg-acpi`、`x-acpi-waet` | v1.0.0 |
 | [0004](patches/0004-pci-x86-hda-add-x-id-overrides-bridge-SSVID-support-.patch) | PCI / HDA | `pci.c`、`x86.c`、`nvme/ctrl.c`、`hda-codec.c` | `x-id-*`、`x-pci-subvendor-id`、`x-pci-subdevice-id` | v1.0.0 |
-| [0005](patches/0005-usb-host-add-input-report-observer-and-input-control.patch) | USB 直通 | `hw/usb/host-libusb.c` | `input-report-*`、`input-control-*` | v1.1.0 |
+| [0005](patches/0005-usb-host-add-input-report-observer-and-input-control.patch) | USB 直通 | `hw/usb/host-libusb.c` | `input-report-*`、`input-control-*` | v1.1.0，v1.1.2 修复 |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/patch-matrix-zh-dark.svg">
@@ -143,21 +143,21 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 - **输入报告观测（`input-report-socket`）。** `usb-host` 在给定路径上监听 `AF_UNIX` `SOCK_STREAM`
   套接字（路径上已有的文件会先删除）。每完成一次中断 IN 传输就发一帧 96 字节：32 字节 `RFI1` 头
   （时间、序号、厂商/产品 ID、总线、地址、端点、长度）加最多 64 字节报告数据。同一时间只服务一个客户端，
-  在下一份报告到来时接受连接。发送从不阻塞：没有客户端或套接字写满时丢弃该帧，设备移除时把已发送和已丢弃的数量写进日志。
+  其余排队。发送从不阻塞：没有客户端或套接字写满时丢弃该帧，连接保留，设备移除时把已发送和已丢弃的数量写进日志。
   `input-report-endpoint` 只观测一个 IN 端点（`0x81`–`0x8f`）；`0`（默认）表示全部。
 - **输入控制桥接（`input-control-socket`）。** `usb-host` 绑定一个 `AF_UNIX` `SOCK_DGRAM` 套接字，
   读取 32 字节的 `RFC1` v2 指令：相对 X/Y 位移、主键按下或主键抬起，每条带序号、存活时间（1–500 ms）
   和发出时间。待叠加的位移限制在 ±4096 以内，叠加到所配置中断 IN 端点（`input-control-endpoint`，默认
   `0x81`）的下一份报告上，每份报告每个轴最多 `input-control-max-step`，并在字段取值范围处饱和；
-  按住的主键在收到抬起指令或存活时间到期前一直 OR 进按键字节。
+  按住的主键在收到抬起指令或存活时间到期前一直 OR 进按键字节，设备静止时也会按时抬起。
 - **合成报告。** 有待叠加的位移或按键变化、而设备还没发报告时，桥接会取消正在等待的 IN 传输，
-  用最近一份真实报告为模板（X、Y、滚轮清零）叠加后作为应答。
+  用最近一份真实报告为模板（X、Y、滚轮清零）叠加后作为应答，直到待叠加的位移用完。
 - **报告布局可配置。** 报告长度（1–64）、X/Y 位宽（8、12 或 16 位）、X/Y、滚轮、按键的偏移以及主键掩码都是属性。
   `12` 表示部分高回报率接收器使用的紧凑布局，X 与 Y 共用中间一个字节。布局在设备 realize 时检查；
   不合法时打印警告、桥接保持关闭，设备本身照常工作。
 - **计数器。** `input-control-received`、`-applied`、`-rejected`、`-expired`、`-synthetic`、
   `-wake-failures`、`-pending-x`、`-pending-y`、`-last-sequence` 是 QOM 属性，可用 QMP `qom-get` 读取。
-- **套接字权限。** 控制套接字以 `0666` 权限创建，谁能发指令取决于它所在目录的权限。
+- **套接字权限。** 两个套接字都以 `0666` 权限创建，谁能使用取决于它们所在目录的权限。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/report-layouts-zh-dark.svg">
@@ -174,7 +174,7 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 </picture>
 
 - **源码。** `upstream-v11.1.4` 是导入 QEMU 11.1.4 的单个提交。`patches/` 里每个补丁是其上的一个子系统改动；
-  把 5 个补丁 `git am` 到该标签上，得到的代码与 `v1.1.1` 标签相同（见 [开发](#开发)）。
+  把 5 个补丁 `git am` 到该标签上，得到的代码与 `v1.1.2` 标签相同（见 [开发](#开发)）。
 - **补丁。** 两个改 USB 直通（`hw/usb/host-libusb.c`），两个改固件表（SMBIOS、ACPI），一个改 PCI 标识，
   涉及 `pci.c`、x86 机器、NVMe 与 HDA 编解码器。
 - **构建。** 一个 `x86_64-softmmu`、启用 KVM 的 `qemu-system-x86_64`，装在 `/opt/kiln-qemu/bin/`，
@@ -221,7 +221,7 @@ flowchart LR
 
 ## 运行效果
 
-以下输出均来自 v1.1.1 二进制与 `kiln` 命令行，没有启动任何客户机。
+以下输出均来自 v1.1.2 二进制与 `kiln` 命令行，没有启动任何客户机。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-version-dark.svg">
@@ -259,11 +259,11 @@ flowchart LR
 `qemu-system-x86_64`）、5 个 `.patch` 文件和 `SHA256SUMS.txt`。
 
 ```bash
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.1/kiln-qemu-v1.1.1-linux-x86_64.tar.gz
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.1/SHA256SUMS.txt
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.2/kiln-qemu-v1.1.2-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.2/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-mkdir kiln-qemu-v1.1.1 && tar -xzf kiln-qemu-v1.1.1-linux-x86_64.tar.gz -C kiln-qemu-v1.1.1
-sudo install -Dm755 "$(find kiln-qemu-v1.1.1 -type f -name qemu-system-x86_64)" \
+mkdir kiln-qemu-v1.1.2 && tar -xzf kiln-qemu-v1.1.2-linux-x86_64.tar.gz -C kiln-qemu-v1.1.2
+sudo install -Dm755 "$(find kiln-qemu-v1.1.2 -type f -name qemu-system-x86_64)" \
   /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
@@ -287,7 +287,7 @@ sudo apt install -y build-essential ninja-build meson pkg-config python3 python3
 
 ```bash
 git clone https://github.com/kiln-vm/kiln-qemu.git && cd kiln-qemu
-git checkout v1.1.1
+git checkout v1.1.2
 mkdir -p build && cd build
 ../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
@@ -301,7 +301,7 @@ sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
-版本字符串取自 `git describe`，所以从 `v1.1.1` 标签构建的二进制显示 `11.1.4 (v1.1.1)`。发行版二进制另外做了 `strip`。
+版本字符串取自 `git describe`，所以从 `v1.1.2` 标签构建的二进制显示 `11.1.4 (v1.1.2)`。发行版二进制另外做了 `strip`。
 
 ### 只用补丁
 
@@ -410,35 +410,8 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 
 ### 帧格式 0005
 
-所有字段均为小端。时间是 QEMU `QEMU_CLOCK_REALTIME` 的纳秒数，在 Linux 上即 `CLOCK_MONOTONIC`。
-
-观测帧，96 字节：
-
-| 偏移 | 字段 | 类型 | 值 |
-| :--- | :--- | :--- | :--- |
-| 0 | magic | u32 | `RFI1`（`0x31494652`） |
-| 4 | version | u16 | `1` |
-| 6 | header_size | u16 | `32` |
-| 8 | timestamp_ns | u64 | 报告复制出去的时刻 |
-| 16 | sequence | u64 | 每份报告都计数，无论发出还是丢弃 |
-| 24 | vendor_id、product_id | u16、u16 | 取自设备描述符 |
-| 28 | bus_num、device_addr | u8、u8 | 宿主机总线与地址 |
-| 30 | endpoint | u8 | IN 端点，如 `0x81` |
-| 31 | length | u8 | `data` 中有效字节数，≤ 64 |
-| 32 | data | 64 字节 | 客户机看到的报告，不足补零 |
-
-控制指令，32 字节：
-
-| 偏移 | 字段 | 类型 | 规则 |
-| :--- | :--- | :--- | :--- |
-| 0 | magic | u32 | `RFC1`（`0x31434652`） |
-| 4 | version | u16 | `2` |
-| 6 | command_size | u16 | `32` |
-| 8 | sequence | u64 | 非零，且大于上一条被接受的序号 |
-| 16 | delta_x、delta_y | i16、i16 | 只在标志 `0x0001` 时可非零 |
-| 20 | ttl_ms | u16 | 1–500 |
-| 22 | flags | u16 | 恰好一个：`0x0001` 叠加位移、`0x0002` 主键按下、`0x0004` 主键抬起 |
-| 24 | issued_at_ns | u64 | 非零，最多比 QEMU 时钟超前 5 ms |
+观测帧（96 字节 `RFI1`）与控制指令（32 字节 `RFC1` v2）的逐字节格式、连接规则和示例程序，见
+[docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md)。
 
 ## 生态
 
@@ -451,7 +424,7 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 | 仓库 | 角色 | 最新版本 | 语言 |
 | :--- | :--- | :--- | :--- |
 | [kiln](https://github.com/kiln-vm/kiln) | 编排器：`kilnd` 守护进程 + `kiln` 命令行 | v0.9.3 | Rust |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 个子系统补丁 | v1.1.1 | C |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 个子系统补丁 | v1.1.2 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | 动态 OEM UEFI 固件（edk2-stable202611） | v1.1.1 | EDK II / Python |
 | [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 插件：一致的 OEM 硬件身份 | v1.2.2 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows 客户机身份与一致性检查工具 | v1.2.0 | Go |
@@ -459,7 +432,8 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 ## 文档
 
 - [docs/kiln-qemu/PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md)：所有新增参数。
-- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md)：v1.0.0、v1.1.0、v1.1.1 的变更。
+- [docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md)：输入观测与控制的对接说明。
+- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md)：v1.0.0 至 v1.1.2 的变更。
 - [patches/](patches/)：5 个补丁及其提交说明。
 - [README.rst](README.rst) 与 [docs/](docs/)：上游 QEMU 自带的文档（英文）。
 - [Releases](https://github.com/kiln-vm/kiln-qemu/releases)：各版本的二进制、补丁与校验值。
@@ -467,7 +441,7 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 ## 开发
 
 补丁集按“每个子系统一个提交”维护在上游标签之上，后续修复并入它所修的那个补丁（0001 合并了 `fbcc2ece6`
-与 `e4aeac842`，0005 合并了 `d5a8ab524`、`7908fdaa6` 与 `81ca850a2`）。
+与 `e4aeac842`，0005 合并了 `d5a8ab524`、`7908fdaa6`、`81ca850a2` 与 `2ecb152af`）。
 
 ```mermaid
 flowchart LR
@@ -485,13 +459,13 @@ git worktree add -b series-check ../series-check upstream-v11.1.4
 cd ../series-check
 git am ../kiln-qemu/patches/*.patch
 git diff --shortstat upstream-v11.1.4
-git diff --quiet v1.1.1 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
+git diff --quiet v1.1.2 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
 ```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-series-check-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/term-series-check-light.svg">
-  <img alt="终端：把补丁 0001 到 0005 git am 到 upstream-v11.1.4 后与 v1.1.1 源码一致" src="docs/kiln-qemu/images/term-series-check-light.svg">
+  <img alt="终端：把补丁 0001 到 0005 git am 到 upstream-v11.1.4 后与 v1.1.2 源码一致" src="docs/kiln-qemu/images/term-series-check-light.svg">
 </picture>
 
 ## 目录结构
