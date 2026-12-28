@@ -1,35 +1,93 @@
-From fb0e937185626cd6d994af10d6e3c28497341242 Mon Sep 17 00:00:00 2001
+From 6bdcdb17ea3133f4ecef8458f8acf273caee3d80 Mon Sep 17 00:00:00 2001
 From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 05:44:25 -0500
-Subject: [PATCH 4/4] pci/x86/hda: add x-id-* overrides, bridge SSVID support,
- and machine subvendor
+Subject: [PATCH] pci/x86/hda: add x-id-* overrides, bridge SSVID support, and
+ machine subvendor
 
-- Generic PCI properties: x-id-vendor, x-id-device, x-id-subvendor, x-id-subdevice
+Consolidates fb0e93718 and 6aa0428f3:
+
+- Generic PCI properties: x-id-vendor, x-id-device, x-id-subvendor, x-id-subdevice; each one works on its own, also on nvme
 - PCI Type 1 bridge SSVID capability override (eliminates 0x1b36 on pcie-root-port), with automatic fallback to machine default subvendor/subdevice when customized
-- Machine x-pci-subvendor-id / x-pci-subdevice-id defaults for Q35 onboard devices and Realtek HDA vendor support
+- Machine x-pci-subvendor-id / x-pci-subdevice-id defaults for Q35 onboard devices
+- The same four x-id-* properties on hda-output, hda-duplex and hda-micro, for the codec and subsystem IDs
+- Without an option every ID keeps its upstream value
 ---
- hw/audio/hda-codec.c        |  2 +-
+ hw/audio/hda-codec.c        | 33 ++++++++++++++++-
  hw/i386/x86.c               | 49 +++++++++++++++++++++++++
- hw/nvme/ctrl.c              |  9 ++++-
+ hw/nvme/ctrl.c              |  7 ++++
  hw/pci/pci.c                | 73 +++++++++++++++++++++++++++++++++++++
  include/hw/i386/x86.h       |  2 +
  include/hw/pci/pci.h        |  3 ++
  include/hw/pci/pci_device.h |  4 ++
- 7 files changed, 140 insertions(+), 2 deletions(-)
+ 7 files changed, 169 insertions(+), 2 deletions(-)
 
 diff --git a/hw/audio/hda-codec.c b/hw/audio/hda-codec.c
-index 173fe56be..ca8efbc08 100644
+index 173fe56be..91b347ecb 100644
 --- a/hw/audio/hda-codec.c
 +++ b/hw/audio/hda-codec.c
-@@ -118,7 +118,7 @@ static void hda_codec_parse_fmt(uint32_t format, struct audsettings *as)
+@@ -187,6 +187,10 @@ struct HDAAudioState {
+     /* properties */
+     uint32_t debug;
+     bool     mixer;
++    uint16_t x_vendor_id;
++    uint16_t x_device_id;
++    uint16_t x_subvendor_id;
++    uint16_t x_subdevice_id;
+ };
  
- /* some defines */
+ static inline uint32_t hda_bytes_per_second(HDAAudioStream *st)
+@@ -445,6 +449,18 @@ static void hda_audio_setup(HDAAudioStream *st)
+     }
+ }
  
--#define QEMU_HDA_ID_VENDOR  0x1af4
-+#define QEMU_HDA_ID_VENDOR  0x10ec
- #define QEMU_HDA_PCM_FORMATS (AC_SUPPCM_BITS_16 |       \
-                               0x1fc /* 16 -> 96 kHz */)
- #define QEMU_HDA_AMP_NONE    (0)
++/* Replace the halves of a codec ID whose x-id-* property is not 0 */
++static uint32_t hda_audio_id(uint32_t id, uint16_t vendor, uint16_t device)
++{
++    if (vendor) {
++        id = deposit32(id, 16, 16, vendor);
++    }
++    if (device) {
++        id = deposit32(id, 0, 16, device);
++    }
++    return id;
++}
++
+ static void hda_audio_command(HDACodecDevice *hda, uint32_t nid, uint32_t data)
+ {
+     HDAAudioState *a = HDA_AUDIO(hda);
+@@ -477,10 +493,19 @@ static void hda_audio_command(HDACodecDevice *hda, uint32_t nid, uint32_t data)
+         if (param == NULL) {
+             goto fail;
+         }
+-        hda_codec_response(hda, true, param->val);
++        response = param->val;
++        if (payload == AC_PAR_VENDOR_ID) {
++            response = hda_audio_id(response, a->x_vendor_id, a->x_device_id);
++        } else if (payload == AC_PAR_SUBSYSTEM_ID) {
++            response = hda_audio_id(response, a->x_subvendor_id,
++                                    a->x_subdevice_id);
++        }
++        hda_codec_response(hda, true, response);
+         break;
+     case AC_VERB_GET_SUBSYSTEM_ID:
+-        hda_codec_response(hda, true, a->desc->iid);
++        response = hda_audio_id(a->desc->iid, a->x_subvendor_id,
++                                a->x_subdevice_id);
++        hda_codec_response(hda, true, response);
+         break;
+ 
+     /* all functions */
+@@ -800,6 +825,10 @@ static const Property hda_audio_properties[] = {
+     DEFINE_AUDIO_PROPERTIES(HDAAudioState, audio_be),
+     DEFINE_PROP_UINT32("debug", HDAAudioState, debug,   0),
+     DEFINE_PROP_BOOL("mixer", HDAAudioState, mixer,  true),
++    DEFINE_PROP_UINT16("x-id-vendor", HDAAudioState, x_vendor_id, 0),
++    DEFINE_PROP_UINT16("x-id-device", HDAAudioState, x_device_id, 0),
++    DEFINE_PROP_UINT16("x-id-subvendor", HDAAudioState, x_subvendor_id, 0),
++    DEFINE_PROP_UINT16("x-id-subdevice", HDAAudioState, x_subdevice_id, 0),
+ };
+ 
+ static void hda_audio_init_output(HDACodecDevice *hda, Error **errp)
 diff --git a/hw/i386/x86.c b/hw/i386/x86.c
 index 74cd9c9b8..2910ebbee 100644
 --- a/hw/i386/x86.c
@@ -105,25 +163,23 @@ index 74cd9c9b8..2910ebbee 100644
                                  x86_machine_get_bus_lock_ratelimit,
                                  x86_machine_set_bus_lock_ratelimit, NULL, NULL);
 diff --git a/hw/nvme/ctrl.c b/hw/nvme/ctrl.c
-index 886d15920..f27347c2c 100644
+index 886d15920..0072c7867 100644
 --- a/hw/nvme/ctrl.c
 +++ b/hw/nvme/ctrl.c
-@@ -9162,7 +9162,14 @@ static bool nvme_init_pci(NvmeCtrl *n, PCIDevice *pci_dev, Error **errp)
-     pci_conf[PCI_INTERRUPT_PIN] = pci_is_vf(pci_dev) ? 0 : 1;
-     pci_config_set_prog_interface(pci_conf, 0x2);
+@@ -9169,6 +9169,13 @@ static bool nvme_init_pci(NvmeCtrl *n, PCIDevice *pci_dev, Error **errp)
+         pci_config_set_vendor_id(pci_conf, PCI_VENDOR_ID_REDHAT);
+         pci_config_set_device_id(pci_conf, PCI_DEVICE_ID_REDHAT_NVME);
+     }
++    /* nvme_init_ctrl() copies the vendor ID into Identify Controller */
++    if (pci_dev->x_vendor_id) {
++        pci_config_set_vendor_id(pci_conf, pci_dev->x_vendor_id);
++    }
++    if (pci_dev->x_device_id) {
++        pci_config_set_device_id(pci_conf, pci_dev->x_device_id);
++    }
  
--    if (n->params.use_intel_id) {
-+    if (pci_dev->x_vendor_id || pci_dev->x_device_id) {
-+        if (pci_dev->x_vendor_id) {
-+            pci_config_set_vendor_id(pci_conf, pci_dev->x_vendor_id);
-+        }
-+        if (pci_dev->x_device_id) {
-+            pci_config_set_device_id(pci_conf, pci_dev->x_device_id);
-+        }
-+    } else if (n->params.use_intel_id) {
-         pci_config_set_vendor_id(pci_conf, PCI_VENDOR_ID_INTEL);
-         pci_config_set_device_id(pci_conf, PCI_DEVICE_ID_INTEL_NVME);
-     } else {
+     pci_config_set_class(pci_conf, PCI_CLASS_STORAGE_EXPRESS);
+     nvme_add_pm_capability(pci_dev, 0x60);
 diff --git a/hw/pci/pci.c b/hw/pci/pci.c
 index 6242204a5..e634e2b31 100644
 --- a/hw/pci/pci.c

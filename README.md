@@ -49,16 +49,15 @@ for Kiln, this repository replaces a pile of local edits with one tagged tree an
 ## Overview
 
 The tree is upstream QEMU v11.1.4 (tag `upstream-v11.1.4`) with the five patches applied and the
-Kiln documentation added. Options added by patches 0002–0005 change nothing until you set them.
-Three changes are always active: the USB `SET_CONFIGURATION` fix of 0001, the processor
-characteristics of 0002 (see [SMBIOS](#smbios-chassis-and-memory-devices-0002)), and the HDA codec
-vendor ID set by 0004 (see [PCI identity](#pci-identity-0004)).
+Kiln documentation added. Everything that patches 0002–0005 add has its own option and stays as
+upstream until you set it. Only 0001 has no option and is always active: it fixes the handling of
+USB `SET_CONFIGURATION`.
 
 | | |
 | :--- | :--- |
-| Version | `v1.1.3` (2026-12-28), binary reports `QEMU emulator version 11.1.4 (v1.1.3)` |
+| Version | `v1.1.4` (2026-12-28), binary reports `QEMU emulator version 11.1.4 (v1.1.4)` |
 | Upstream base | QEMU `v11.1.4`, tag `upstream-v11.1.4` (commit `6d7abfe5d`) |
-| Patch series | 5 patches, 14 files, +1255 / −16 lines against the upstream tag |
+| Patch series | 5 patches, 15 files, +1468 / −24 lines against the upstream tag |
 | Build | `x86_64-softmmu` only, KVM, installed to `/opt/kiln-qemu` |
 | Language | C |
 | Platform | Linux x86_64 host; patch 0005 is Linux only |
@@ -68,9 +67,9 @@ vendor ID set by 0004 (see [PCI identity](#pci-identity-0004)).
 | Patch | Subsystem | Files | Adds | Since |
 | :--- | :--- | :--- | :--- | :--- |
 | [0001](patches/0001-usb-host-return-STALL-on-invalid-SET_CONFIGURATION-p.patch) | USB passthrough | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` fix (no option) | v1.0.0, reworked v1.1.1 |
-| [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `smbios.c`, `smbios.h`, `fw_cfg.c` | `chassis-type`, `form_factor`, `mem_type`; processor characteristics (no option) | v1.0.0, extended v1.1.3 |
+| [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `smbios.c`, `smbios.h`, `fw_cfg.c`, `qemu-options.hx` | `chassis-type`, `processor-*`, `error-correction`, `form_factor`, `mem_type`, … | v1.0.0, extended v1.1.4 |
 | [0003](patches/0003-acpi-x86-add-x-oem-creator-id-x-fwcfg-acpi-and-x-acp.patch) | ACPI | `aml-build.c`, `acpi-build.c`, `x86.c` | `x-oem-creator-id`, `x-fwcfg-acpi`, `x-acpi-waet` | v1.0.0 |
-| [0004](patches/0004-pci-x86-hda-add-x-id-overrides-bridge-SSVID-support-.patch) | PCI / HDA | `pci.c`, `x86.c`, `nvme/ctrl.c`, `hda-codec.c` | `x-id-*`, `x-pci-subvendor-id`, `x-pci-subdevice-id` | v1.0.0 |
+| [0004](patches/0004-pci-x86-hda-add-x-id-overrides-bridge-SSVID-support-.patch) | PCI / HDA | `pci.c`, `x86.c`, `nvme/ctrl.c`, `hda-codec.c` | `x-id-*`, `x-pci-subvendor-id`, `x-pci-subdevice-id` | v1.0.0, extended v1.1.4 |
 | [0005](patches/0005-usb-host-add-input-report-observer-and-input-control.patch) | USB passthrough | `hw/usb/host-libusb.c` | `input-report-*`, `input-control-*` | v1.1.0, fixed v1.1.2 |
 
 <picture>
@@ -86,9 +85,10 @@ vendor ID set by 0004 (see [PCI identity](#pci-identity-0004)).
 - **STALL for an unsupported configuration.** When the guest sends `SET_CONFIGURATION` with a
   non-zero `bConfigurationValue` that the device does not have, `usb-host` answers `STALL`, as
   USB 2.0 §9.4.7 requires, and leaves the claimed interfaces and in-flight transfers alone.
-  Upstream releases the interfaces before it finds out that the value is invalid. The
-  patch was written for 4K/8K polling-rate USB mice and keyboards that failed to enumerate in
-  Windows guests.
+  Upstream releases the interfaces before it finds out that the value is invalid: a device with
+  one configuration still gets a success reply, and one with several loses its interfaces until
+  the guest configures it again. The patch was written for 4K/8K polling-rate USB mice and
+  keyboards that failed to enumerate in Windows guests.
 - **Every valid SET_CONFIGURATION configures the device again (v1.1.1).** A valid value, even the
   current one, frees the isochronous rings of the old endpoints (as `SET_INTERFACE` does),
   releases the interfaces, sets the configuration and claims the interfaces again, as upstream
@@ -106,22 +106,30 @@ vendor ID set by 0004 (see [PCI identity](#pci-identity-0004)).
 
 This patch has no option; it applies to every `usb-host` device.
 
-### SMBIOS: chassis and memory devices (0002)
+### SMBIOS fields (0002)
 
 - **`-smbios type=3,chassis-type=<n>`** sets the chassis type byte of the Type 3 table (offset
   `0x05`), for example `3` Desktop, `7` Tower, `9` Laptop, `10` Notebook. Unset, it stays
   `0x01` (Other), as upstream.
-- **`-smbios type=17,form_factor=<n>`** sets the memory device form factor, for example `9` DIMM
-  or `13` SODIMM. Unset or `0`, it stays `0x09` (DIMM).
-- **`-smbios type=17,mem_type=<n>`** sets the memory type, for example `24` DDR3, `26` DDR4,
-  `34` DDR5. When it is set, the table also reports a 64-bit total and data width and the type
-  detail `0x0080` (Synchronous). Unset, the type stays `0x07` (RAM) with type detail `0x02`
-  (Other), as upstream.
-- **Processor characteristics (always active).** On x86 machines the characteristics word of the
-  Type 4 table (offset `0x26`) describes the CPU the guest gets: 64-bit, multi-core, hardware
+- **`-smbios type=4,processor-characteristics=auto`** makes the characteristics word of the Type 4
+  table (offset `0x26`) describe the CPU the guest gets (x86 only): 64-bit, multi-core, hardware
   thread, execute protection and enhanced virtualization (SVM or VMX) are each set only if the CPU
-  model and topology have them. Upstream always reports `0x02` (Unknown). With 8 cores, 2 threads
-  per core and SVM the value is `0x7C`.
+  model and topology have them. With 8 cores, 2 threads per core and SVM the value is `0x7C`.
+  Unset, it stays `0x02` (Unknown), as upstream.
+- **Each characteristic on its own.** `processor-64bit`, `processor-multi-core`,
+  `processor-hw-thread`, `processor-nx`, `processor-virt` and `processor-power-control` (`on|off`)
+  set one bit each, alone or together with `auto`; an option that is given always wins.
+- **`-smbios type=16,error-correction=<n>`** sets the memory error correction type of the Type 16
+  table, for example `3` none or `5` single-bit ECC. Unset, it stays `6` (multi-bit ECC), as
+  upstream.
+- **`-smbios type=17,form_factor=<n>`** sets the memory device form factor, for example `9` DIMM
+  or `13` SODIMM. Unset, it stays `0x09` (DIMM).
+- **`-smbios type=17,mem_type=<n>`** sets the memory type, for example `24` DDR3, `26` DDR4,
+  `34` DDR5. With it alone, the table reports a 64-bit total and data width and the type detail
+  `0x0080` (Synchronous). Unset, the type stays `0x07` (RAM) with type detail `0x02` (Other), as
+  upstream.
+- **`total_width`, `data_width`, `type_detail`** (also on `type=17`) set the widths and the type
+  detail on their own, for example `total_width=72` for a module with ECC.
 
 ### ACPI: table header and optional tables (0003)
 
@@ -149,16 +157,16 @@ These are properties of the x86 machine, so they go on `-machine q35,...`.
   device model has set its own IDs. On a Type 0 device the subsystem IDs go to `0x2C` / `0x2E`; on
   a Type 1 bridge (for example `pcie-root-port`) they go to the SSVID capability at `+4` / `+6`,
   if the bridge has one.
-- **NVMe.** On `nvme`, `x-id-vendor` / `x-id-device` take precedence over `use-intel-id`.
+- **NVMe.** On `nvme`, `x-id-vendor` / `x-id-device` take precedence over `use-intel-id`; with only
+  one of them set, the other ID keeps its value.
 - **Machine-wide subsystem default.** `-machine q35,x-pci-subvendor-id=0x…,x-pci-subdevice-id=0x…`
   changes the subsystem ID that QEMU gives every PCI device whose model does not set one
   (upstream `0x1AF4:0x1100`). When the subsystem vendor is changed this way, bridges whose SSVID
   capability still holds `0x1B36` or `0x1AF4`, and that have no `x-id-subvendor`, get the machine
   default as well. `0` leaves the default alone.
-- **HDA codec vendor ID (always active).** The vendor half of the emulated HDA codec IDs is
-  `0x10ec` instead of upstream `0x1af4`, for every `hda-output`, `hda-duplex` and `hda-micro`
-  (for example `hda-duplex` with the default `mixer=on` reports `0x10ec0022` instead of
-  `0x1af40022`). There is no option for this; it is a constant in `hw/audio/hda-codec.c`.
+- **HDA codec IDs.** `hda-output`, `hda-duplex` and `hda-micro` have the same four options, for the
+  vendor and device halves of the codec ID and of the subsystem ID. Unset, they stay as upstream:
+  `hda-duplex` with the default `mixer=on` reports `0x1af40022` for both.
 
 ### USB passthrough: input report observer and control bridge (0005)
 
@@ -217,7 +225,7 @@ Without a path no socket is created and reports reach the guest unchanged.
 
 - **Source.** `upstream-v11.1.4` is a single import commit of QEMU 11.1.4. Each patch in
   `patches/` is one subsystem change on top of it; `git am` of all five onto the tag gives the
-  same code as the `v1.1.3` tag (see [Development](#development)).
+  same code as the `v1.1.4` tag (see [Development](#development)).
 - **Patches.** Two touch USB passthrough (`hw/usb/host-libusb.c`), two touch firmware tables
   (SMBIOS, ACPI) and one touches PCI identity across `pci.c`, the x86 machine, NVMe and the HDA
   codec.
@@ -266,7 +274,7 @@ flowchart LR
 
 ## In action
 
-All output below was produced by the v1.1.3 binary and the `kiln` CLI; no guest was started.
+All output below was produced by the v1.1.4 binary and the `kiln` CLI; no guest was started.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-version-dark.svg">
@@ -304,11 +312,11 @@ Each release carries `kiln-qemu-<version>-linux-x86_64.tar.gz` (a stripped `qemu
 built with the configure line below), the five `.patch` files and `SHA256SUMS.txt`.
 
 ```bash
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.3/kiln-qemu-v1.1.3-linux-x86_64.tar.gz
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.3/SHA256SUMS.txt
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.4/kiln-qemu-v1.1.4-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.4/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-mkdir kiln-qemu-v1.1.3 && tar -xzf kiln-qemu-v1.1.3-linux-x86_64.tar.gz -C kiln-qemu-v1.1.3
-sudo install -Dm755 "$(find kiln-qemu-v1.1.3 -type f -name qemu-system-x86_64)" \
+mkdir kiln-qemu-v1.1.4 && tar -xzf kiln-qemu-v1.1.4-linux-x86_64.tar.gz -C kiln-qemu-v1.1.4
+sudo install -Dm755 "$(find kiln-qemu-v1.1.4 -type f -name qemu-system-x86_64)" \
   /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
@@ -332,7 +340,7 @@ Configure, build and install (this is the configuration the release binaries use
 
 ```bash
 git clone https://github.com/kiln-vm/kiln-qemu.git && cd kiln-qemu
-git checkout v1.1.3
+git checkout v1.1.4
 mkdir -p build && cd build
 ../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
@@ -346,8 +354,8 @@ sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
-The version string comes from `git describe`, so a build of the `v1.1.3` tag reports
-`11.1.4 (v1.1.3)`. Release binaries are additionally stripped.
+The version string comes from `git describe`, so a build of the `v1.1.4` tag reports
+`11.1.4 (v1.1.4)`. Release binaries are additionally stripped.
 
 ### Patches only
 
@@ -388,8 +396,10 @@ The options are ordinary QEMU options. Values below are examples:
 -machine q35,accel=kvm,x-oem-creator-id=ABCD,x-fwcfg-acpi=off,x-acpi-waet=off,\
 x-pci-subvendor-id=0x1234,x-pci-subdevice-id=0x5678
 
-# 0002: SMBIOS chassis and memory
+# 0002: SMBIOS chassis, processor and memory
 -smbios type=3,chassis-type=3
+-smbios type=4,processor-characteristics=auto
+-smbios type=16,error-correction=3
 -smbios type=17,form_factor=13,mem_type=34
 
 # 0004: per-device IDs
@@ -414,8 +424,18 @@ The full parameter list, in Chinese, is [docs/kiln-qemu/PARAMETERS.md](docs/kiln
 | Option | Values | Unset |
 | :--- | :--- | :--- |
 | `-smbios type=3,chassis-type=` | SMBIOS chassis type, e.g. `3`, `7`, `9`, `10` | `0x01` Other |
+| `-smbios type=4,processor-characteristics=` | `auto`: from the guest CPU | `0x02` Unknown |
+| `-smbios type=4,processor-64bit=` | `on` / `off`, bit `0x04` | as the option above |
+| `-smbios type=4,processor-multi-core=` | `on` / `off`, bit `0x08` | as the option above |
+| `-smbios type=4,processor-hw-thread=` | `on` / `off`, bit `0x10` | as the option above |
+| `-smbios type=4,processor-nx=` | `on` / `off`, bit `0x20` | as the option above |
+| `-smbios type=4,processor-virt=` | `on` / `off`, bit `0x40` | as the option above |
+| `-smbios type=4,processor-power-control=` | `on` / `off`, bit `0x80` | not set |
+| `-smbios type=16,error-correction=` | `1`–`7`, e.g. `3` none, `5` single-bit ECC | `0x06` multi-bit ECC |
 | `-smbios type=17,form_factor=` | e.g. `9` DIMM, `13` SODIMM | `0x09` DIMM |
-| `-smbios type=17,mem_type=` | e.g. `24` DDR3, `26` DDR4, `34` DDR5; also sets 64-bit widths and Synchronous detail | `0x07` RAM |
+| `-smbios type=17,mem_type=` | e.g. `24` DDR3, `26` DDR4, `34` DDR5 | `0x07` RAM |
+| `-smbios type=17,total_width=`, `data_width=` | width in bits | unknown; `64` with `mem_type` |
+| `-smbios type=17,type_detail=` | type detail bits, e.g. `0x80` Synchronous | `0x02` Other; `0x80` with `mem_type` |
 
 ### Machine (0003, 0004)
 
@@ -435,6 +455,9 @@ The full parameter list, in Chinese, is [docs/kiln-qemu/PARAMETERS.md](docs/kiln
 | `x-id-device` | uint16 | `0` (keep) | Device ID `0x02` |
 | `x-id-subvendor` | uint16 | `0` (keep) | `0x2C` (Type 0) or SSVID `+4` (Type 1) |
 | `x-id-subdevice` | uint16 | `0` (keep) | `0x2E` (Type 0) or SSVID `+6` (Type 1) |
+
+`hda-output`, `hda-duplex` and `hda-micro` have the same four options for the upper and lower 16 bits
+of the codec ID and the subsystem ID.
 
 ### usb-host (0005, Linux)
 
@@ -503,16 +526,16 @@ Control command, 32 bytes:
 | Repository | Role | Latest | Language |
 | :--- | :--- | :--- | :--- |
 | [kiln](https://github.com/kiln-vm/kiln) | Orchestrator: `kilnd` daemon + `kiln` CLI | v0.9.3 | Rust |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 subsystem patches | v1.1.3 | C |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 subsystem patches | v1.1.4 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | Dynamic OEM UEFI firmware (edk2-stable202611) | v1.1.1 | EDK II / Python |
-| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.2.2 | Python |
+| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.3.0 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows guest identity & consistency inspector | v1.2.0 | Go |
 
 ## Documentation
 
 - [docs/kiln-qemu/PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md): every added option (in Chinese).
 - [docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md): how to connect to the input observer and control sockets (in Chinese).
-- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md): v1.0.0 to v1.1.3 (in Chinese).
+- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md): v1.0.0 to v1.1.4 (in Chinese).
 - [patches/](patches/): the five patches with their commit messages.
 - [README.rst](README.rst) and [docs/](docs/): upstream QEMU's own documentation.
 - [Releases](https://github.com/kiln-vm/kiln-qemu/releases): binaries, patches and checksums per version.
@@ -521,8 +544,8 @@ Control command, 32 bytes:
 
 The series is maintained as one commit per subsystem on top of the upstream tag; follow-up fixes
 are folded into the patch they fix (0001 combines `fbcc2ece6` and `e4aeac842`, 0002 combines
-`65fe9aebd` and `ce520b147`, 0005 combines `d5a8ab524`, `7908fdaa6`, `81ca850a2` and
-`2ecb152af`).
+`65fe9aebd`, `ce520b147` and `cdbf5f33e`, 0004 combines `fb0e93718` and `6aa0428f3`, 0005 combines
+`d5a8ab524`, `7908fdaa6`, `81ca850a2` and `2ecb152af`).
 
 ```mermaid
 flowchart LR
@@ -540,13 +563,13 @@ git worktree add -b series-check ../series-check upstream-v11.1.4
 cd ../series-check
 git am ../kiln-qemu/patches/*.patch
 git diff --shortstat upstream-v11.1.4
-git diff --quiet v1.1.3 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
+git diff --quiet v1.1.4 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
 ```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-series-check-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/term-series-check-light.svg">
-  <img alt="Terminal: git am of patches 0001 to 0005 onto upstream-v11.1.4 reproduces the v1.1.3 tree" src="docs/kiln-qemu/images/term-series-check-light.svg">
+  <img alt="Terminal: git am of patches 0001 to 0005 onto upstream-v11.1.4 reproduces the v1.1.4 tree" src="docs/kiln-qemu/images/term-series-check-light.svg">
 </picture>
 
 ## Project layout
@@ -558,6 +581,7 @@ kiln-qemu/
 ├── patches/                     # 0001–0005, git format-patch against upstream-v11.1.4
 ├── docs/kiln-qemu/
 │   ├── PARAMETERS.md            # option reference (Chinese)
+│   ├── INPUT-SOCKETS.md         # input observer and control sockets (Chinese)
 │   ├── CHANGELOG.md             # release notes (Chinese)
 │   └── images/                  # README pictures (light/dark SVG)
 ├── hw/usb/host-libusb.c         # 0001, 0005
@@ -570,6 +594,7 @@ kiln-qemu/
 ├── hw/nvme/ctrl.c               # 0004
 ├── hw/audio/hda-codec.c         # 0004
 ├── include/hw/…                 # 0002–0004 headers
+├── qemu-options.hx              # 0002
 ├── README.md                    # this file
 └── README.zh-CN.md              # Chinese version
 ```

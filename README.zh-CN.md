@@ -40,14 +40,14 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 ## 概览
 
 源码树是上游 QEMU v11.1.4（标签 `upstream-v11.1.4`）打上 5 个补丁，再加上 Kiln 的文档。
-0002–0005 新增的参数不设置就不起作用。有三处改动始终生效：0001 的 USB `SET_CONFIGURATION` 修复，
-0002 的处理器特征（见 [SMBIOS](#smbios-机箱与内存设备-0002)），以及 0004 设定的 HDA 编解码器厂商 ID（见 [PCI 标识](#pci-标识-0004)）。
+0002–0005 新增的每一项都有自己的参数，不设置就和上游一样。没有参数、始终生效的只有 0001，它修的是 USB
+`SET_CONFIGURATION` 的错误。
 
 | | |
 | :--- | :--- |
-| 版本 | `v1.1.3`（2026-12-28），二进制显示 `QEMU emulator version 11.1.4 (v1.1.3)` |
+| 版本 | `v1.1.4`（2026-12-28），二进制显示 `QEMU emulator version 11.1.4 (v1.1.4)` |
 | 上游基线 | QEMU `v11.1.4`，标签 `upstream-v11.1.4`（提交 `6d7abfe5d`） |
-| 补丁集 | 5 个补丁，相对上游标签改动 14 个文件，+1255 / −16 行 |
+| 补丁集 | 5 个补丁，相对上游标签改动 15 个文件，+1468 / −24 行 |
 | 构建 | 仅 `x86_64-softmmu`，启用 KVM，安装到 `/opt/kiln-qemu` |
 | 语言 | C |
 | 平台 | Linux x86_64 宿主机；补丁 0005 仅限 Linux |
@@ -57,9 +57,9 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 | 补丁 | 子系统 | 文件 | 新增内容 | 引入版本 |
 | :--- | :--- | :--- | :--- | :--- |
 | [0001](patches/0001-usb-host-return-STALL-on-invalid-SET_CONFIGURATION-p.patch) | USB 直通 | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` 修复（无参数） | v1.0.0，v1.1.1 重做 |
-| [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `smbios.c`、`smbios.h`、`fw_cfg.c` | `chassis-type`、`form_factor`、`mem_type`；处理器特征（无参数） | v1.0.0，v1.1.3 增补 |
+| [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | SMBIOS | `smbios.c`、`smbios.h`、`fw_cfg.c`、`qemu-options.hx` | `chassis-type`、`processor-*`、`error-correction`、`form_factor`、`mem_type` 等 | v1.0.0，v1.1.4 增补 |
 | [0003](patches/0003-acpi-x86-add-x-oem-creator-id-x-fwcfg-acpi-and-x-acp.patch) | ACPI | `aml-build.c`、`acpi-build.c`、`x86.c` | `x-oem-creator-id`、`x-fwcfg-acpi`、`x-acpi-waet` | v1.0.0 |
-| [0004](patches/0004-pci-x86-hda-add-x-id-overrides-bridge-SSVID-support-.patch) | PCI / HDA | `pci.c`、`x86.c`、`nvme/ctrl.c`、`hda-codec.c` | `x-id-*`、`x-pci-subvendor-id`、`x-pci-subdevice-id` | v1.0.0 |
+| [0004](patches/0004-pci-x86-hda-add-x-id-overrides-bridge-SSVID-support-.patch) | PCI / HDA | `pci.c`、`x86.c`、`nvme/ctrl.c`、`hda-codec.c` | `x-id-*`、`x-pci-subvendor-id`、`x-pci-subdevice-id` | v1.0.0，v1.1.4 增补 |
 | [0005](patches/0005-usb-host-add-input-report-observer-and-input-control.patch) | USB 直通 | `hw/usb/host-libusb.c` | `input-report-*`、`input-control-*` | v1.1.0，v1.1.2 修复 |
 
 <picture>
@@ -74,8 +74,8 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 
 - **不支持的配置返回 STALL。** 客户机发出 `SET_CONFIGURATION`，而非零的 `bConfigurationValue`
   在设备上不存在时，`usb-host` 按 USB 2.0 §9.4.7 回 `STALL`，已占用的接口和进行中的传输都不动。
-  上游会先释放接口，之后才发现这个值不合法。这个补丁最初是为了解决 4K/8K 回报率的 USB 鼠标、键盘在
-  Windows 客户机里枚举失败。
+  上游会先释放接口，之后才发现这个值不合法：只有一个配置的设备照样回成功；有多个配置的设备则丢掉接口，
+  要等客户机重新配置它才恢复。这个补丁最初是为了解决 4K/8K 回报率的 USB 鼠标、键盘在 Windows 客户机里枚举失败。
 - **每个合法的 SET_CONFIGURATION 都重新配置设备（v1.1.1）。** 合法的值（包括与当前相同的值）会先像
   `SET_INTERFACE` 一样释放旧端点的等时传输，再释放接口、设置配置、重新占用接口，与上游一致。
   v1.0.0–v1.1.0 在值等于 `udev->configuration` 时直接返回成功；这个字段在拔出后没有清零，
@@ -89,18 +89,25 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 
 这个补丁没有参数，对所有 `usb-host` 设备生效。
 
-### SMBIOS 机箱与内存设备 0002
+### SMBIOS 字段 0002
 
 - **`-smbios type=3,chassis-type=<n>`** 设置 Type 3 表的机箱类型字节（偏移 `0x05`），例如 `3`
   Desktop、`7` Tower、`9` Laptop、`10` Notebook。不设置时保持上游的 `0x01`（Other）。
+- **`-smbios type=4,processor-characteristics=auto`** 让 Type 4 表的特征字（偏移 `0x26`）按客户机实际得到的
+  CPU 填写（仅 x86）：64 位、多核、多线程、执行保护、虚拟化扩展（SVM 或 VMX），CPU 型号和拓扑里有的才置位。
+  8 核、每核 2 线程并带 SVM 时，值为 `0x7C`。不设置时保持上游的 `0x02`（Unknown）。
+- **特征也能逐项写。** `processor-64bit`、`processor-multi-core`、`processor-hw-thread`、`processor-nx`、
+  `processor-virt`、`processor-power-control`（`on|off`）各管一位，可以单独用，也可以和 `auto` 一起用；
+  写了哪项就以哪项为准。
+- **`-smbios type=16,error-correction=<n>`** 设置 Type 16 表的内存纠错类型，例如 `3` 无、`5` 单比特 ECC。
+  不设置时保持上游的 `6`（多比特 ECC）。
 - **`-smbios type=17,form_factor=<n>`** 设置内存物理形态，例如 `9` DIMM、`13` SODIMM。
-  不设置或为 `0` 时保持 `0x09`（DIMM）。
-- **`-smbios type=17,mem_type=<n>`** 设置内存类型，例如 `24` DDR3、`26` DDR4、`34` DDR5。设置后表中还会写入
-  64 位总位宽与数据位宽，类型细节为 `0x0080`（Synchronous）。不设置时与上游相同：类型 `0x07`（RAM），
+  不设置时保持 `0x09`（DIMM）。
+- **`-smbios type=17,mem_type=<n>`** 设置内存类型，例如 `24` DDR3、`26` DDR4、`34` DDR5。只写它时，表中的
+  总位宽与数据位宽填 64 位，类型细节填 `0x0080`（Synchronous）。不设置时与上游相同：类型 `0x07`（RAM），
   类型细节 `0x02`（Other）。
-- **处理器特征（始终生效）。** 在 x86 机器上，Type 4 表的特征字（偏移 `0x26`）按客户机实际得到的 CPU 填写：
-  64 位、多核、多线程、执行保护、虚拟化扩展（SVM 或 VMX），CPU 型号和拓扑里有的才置位。上游固定为 `0x02`（Unknown）。
-  8 核、每核 2 线程并带 SVM 时，值为 `0x7C`。
+- **`total_width`、`data_width`、`type_detail`**（同样写在 `type=17` 上）单独设置位宽和类型细节，
+  例如带 ECC 的内存条写 `total_width=72`。
 
 ### ACPI 表头与可选表 0003
 
@@ -123,14 +130,13 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
   默认 `0` 表示不改）是通用的 PCI 设备属性，任何 PCI 类的 `-device` 都能用。它们在设备 realize 时、
   设备模型写完自己的 ID 之后生效。Type 0 设备的子系统 ID 写到 `0x2C` / `0x2E`；Type 1 桥
   （如 `pcie-root-port`）写到 SSVID capability 的 `+4` / `+6`，前提是桥有这个 capability。
-- **NVMe。** 在 `nvme` 上，`x-id-vendor` / `x-id-device` 优先于 `use-intel-id`。
+- **NVMe。** 在 `nvme` 上，`x-id-vendor` / `x-id-device` 优先于 `use-intel-id`；只写一个时，另一个保持原来的值。
 - **整机默认子系统 ID。** `-machine q35,x-pci-subvendor-id=0x…,x-pci-subdevice-id=0x…` 修改 QEMU
   分配给所有“设备模型自己没设子系统 ID”的 PCI 设备的默认值（上游为 `0x1AF4:0x1100`）。以这种方式改了
   子系统厂商后，SSVID capability 里仍是 `0x1B36` 或 `0x1AF4`、且没设 `x-id-subvendor` 的桥也改用整机默认值。
   设为 `0` 则不改。
-- **HDA 编解码器厂商 ID（始终生效）。** 模拟 HDA 编解码器 ID 的厂商部分是 `0x10ec`，而不是上游的
-  `0x1af4`，对所有 `hda-output`、`hda-duplex`、`hda-micro` 都一样（例如默认 `mixer=on` 的
-  `hda-duplex` 报 `0x10ec0022`，上游为 `0x1af40022`）。这一项没有参数，是 `hw/audio/hda-codec.c` 里的常量。
+- **HDA 编解码器的 ID。** `hda-output`、`hda-duplex`、`hda-micro` 也有同名的四个参数，分别改编解码器 ID 和子系统 ID
+  的厂商、设备部分。不设置时与上游相同，例如默认 `mixer=on` 的 `hda-duplex` 两个 ID 都是 `0x1af40022`。
 
 ### USB 直通输入报告观测与控制桥接 0005
 
@@ -177,7 +183,7 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 </picture>
 
 - **源码。** `upstream-v11.1.4` 是导入 QEMU 11.1.4 的单个提交。`patches/` 里每个补丁是其上的一个子系统改动；
-  把 5 个补丁 `git am` 到该标签上，得到的代码与 `v1.1.3` 标签相同（见 [开发](#开发)）。
+  把 5 个补丁 `git am` 到该标签上，得到的代码与 `v1.1.4` 标签相同（见 [开发](#开发)）。
 - **补丁。** 两个改 USB 直通（`hw/usb/host-libusb.c`），两个改固件表（SMBIOS、ACPI），一个改 PCI 标识，
   涉及 `pci.c`、x86 机器、NVMe 与 HDA 编解码器。
 - **构建。** 一个 `x86_64-softmmu`、启用 KVM 的 `qemu-system-x86_64`，装在 `/opt/kiln-qemu/bin/`，
@@ -224,7 +230,7 @@ flowchart LR
 
 ## 运行效果
 
-以下输出均来自 v1.1.3 二进制与 `kiln` 命令行，没有启动任何客户机。
+以下输出均来自 v1.1.4 二进制与 `kiln` 命令行，没有启动任何客户机。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-version-dark.svg">
@@ -262,11 +268,11 @@ flowchart LR
 `qemu-system-x86_64`）、5 个 `.patch` 文件和 `SHA256SUMS.txt`。
 
 ```bash
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.3/kiln-qemu-v1.1.3-linux-x86_64.tar.gz
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.3/SHA256SUMS.txt
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.4/kiln-qemu-v1.1.4-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.1.4/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-mkdir kiln-qemu-v1.1.3 && tar -xzf kiln-qemu-v1.1.3-linux-x86_64.tar.gz -C kiln-qemu-v1.1.3
-sudo install -Dm755 "$(find kiln-qemu-v1.1.3 -type f -name qemu-system-x86_64)" \
+mkdir kiln-qemu-v1.1.4 && tar -xzf kiln-qemu-v1.1.4-linux-x86_64.tar.gz -C kiln-qemu-v1.1.4
+sudo install -Dm755 "$(find kiln-qemu-v1.1.4 -type f -name qemu-system-x86_64)" \
   /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
@@ -290,7 +296,7 @@ sudo apt install -y build-essential ninja-build meson pkg-config python3 python3
 
 ```bash
 git clone https://github.com/kiln-vm/kiln-qemu.git && cd kiln-qemu
-git checkout v1.1.3
+git checkout v1.1.4
 mkdir -p build && cd build
 ../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
@@ -304,7 +310,7 @@ sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
-版本字符串取自 `git describe`，所以从 `v1.1.3` 标签构建的二进制显示 `11.1.4 (v1.1.3)`。发行版二进制另外做了 `strip`。
+版本字符串取自 `git describe`，所以从 `v1.1.4` 标签构建的二进制显示 `11.1.4 (v1.1.4)`。发行版二进制另外做了 `strip`。
 
 ### 只用补丁
 
@@ -344,8 +350,10 @@ kiln-hardware-profile 的 `engine = "kiln-qemu"`（默认值）会生成 0002–
 -machine q35,accel=kvm,x-oem-creator-id=ABCD,x-fwcfg-acpi=off,x-acpi-waet=off,\
 x-pci-subvendor-id=0x1234,x-pci-subdevice-id=0x5678
 
-# 0002：SMBIOS 机箱与内存
+# 0002：SMBIOS 机箱、处理器与内存
 -smbios type=3,chassis-type=3
+-smbios type=4,processor-characteristics=auto
+-smbios type=16,error-correction=3
 -smbios type=17,form_factor=13,mem_type=34
 
 # 0004：单设备 ID
@@ -369,8 +377,18 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 | 参数 | 取值 | 不设置时 |
 | :--- | :--- | :--- |
 | `-smbios type=3,chassis-type=` | SMBIOS 机箱类型，如 `3`、`7`、`9`、`10` | `0x01` Other |
+| `-smbios type=4,processor-characteristics=` | `auto`：按客户机 CPU 填写 | `0x02` Unknown |
+| `-smbios type=4,processor-64bit=` | `on` / `off`，位 `0x04` | 跟随上一项 |
+| `-smbios type=4,processor-multi-core=` | `on` / `off`，位 `0x08` | 跟随上一项 |
+| `-smbios type=4,processor-hw-thread=` | `on` / `off`，位 `0x10` | 跟随上一项 |
+| `-smbios type=4,processor-nx=` | `on` / `off`，位 `0x20` | 跟随上一项 |
+| `-smbios type=4,processor-virt=` | `on` / `off`，位 `0x40` | 跟随上一项 |
+| `-smbios type=4,processor-power-control=` | `on` / `off`，位 `0x80` | 不置位 |
+| `-smbios type=16,error-correction=` | `1`–`7`，如 `3` 无、`5` 单比特 ECC | `0x06` 多比特 ECC |
 | `-smbios type=17,form_factor=` | 如 `9` DIMM、`13` SODIMM | `0x09` DIMM |
-| `-smbios type=17,mem_type=` | 如 `24` DDR3、`26` DDR4、`34` DDR5；同时写入 64 位位宽与 Synchronous 细节 | `0x07` RAM |
+| `-smbios type=17,mem_type=` | 如 `24` DDR3、`26` DDR4、`34` DDR5 | `0x07` RAM |
+| `-smbios type=17,total_width=`、`data_width=` | 位宽，单位是位 | 未知；写了 `mem_type` 时 `64` |
+| `-smbios type=17,type_detail=` | 类型细节标志，如 `0x80` Synchronous | `0x02` Other；写了 `mem_type` 时 `0x80` |
 
 ### 机器属性 0003 0004
 
@@ -390,6 +408,8 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 | `x-id-device` | uint16 | `0`（不改） | 设备 ID `0x02` |
 | `x-id-subvendor` | uint16 | `0`（不改） | `0x2C`（Type 0）或 SSVID `+4`（Type 1） |
 | `x-id-subdevice` | uint16 | `0`（不改） | `0x2E`（Type 0）或 SSVID `+6`（Type 1） |
+
+`hda-output`、`hda-duplex`、`hda-micro` 有同名的四个参数，写入编解码器 ID 与子系统 ID 的高、低 16 位。
 
 ### usb-host 属性 0005 仅 Linux
 
@@ -427,16 +447,16 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 | 仓库 | 角色 | 最新版本 | 语言 |
 | :--- | :--- | :--- | :--- |
 | [kiln](https://github.com/kiln-vm/kiln) | 编排器：`kilnd` 守护进程 + `kiln` 命令行 | v0.9.3 | Rust |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 个子系统补丁 | v1.1.3 | C |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 5 个子系统补丁 | v1.1.4 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | 动态 OEM UEFI 固件（edk2-stable202611） | v1.1.1 | EDK II / Python |
-| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 插件：一致的 OEM 硬件身份 | v1.2.2 | Python |
+| [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 插件：一致的 OEM 硬件身份 | v1.3.0 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows 客户机身份与一致性检查工具 | v1.2.0 | Go |
 
 ## 文档
 
 - [docs/kiln-qemu/PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md)：所有新增参数。
 - [docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md)：输入观测与控制的对接说明。
-- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md)：v1.0.0 至 v1.1.3 的变更。
+- [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md)：v1.0.0 至 v1.1.4 的变更。
 - [patches/](patches/)：5 个补丁及其提交说明。
 - [README.rst](README.rst) 与 [docs/](docs/)：上游 QEMU 自带的文档（英文）。
 - [Releases](https://github.com/kiln-vm/kiln-qemu/releases)：各版本的二进制、补丁与校验值。
@@ -444,7 +464,8 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 ## 开发
 
 补丁集按“每个子系统一个提交”维护在上游标签之上，后续修复并入它所修的那个补丁（0001 合并了 `fbcc2ece6`
-与 `e4aeac842`，0002 合并了 `65fe9aebd` 与 `ce520b147`，0005 合并了 `d5a8ab524`、`7908fdaa6`、`81ca850a2` 与 `2ecb152af`）。
+与 `e4aeac842`，0002 合并了 `65fe9aebd`、`ce520b147` 与 `cdbf5f33e`，0004 合并了 `fb0e93718` 与 `6aa0428f3`，
+0005 合并了 `d5a8ab524`、`7908fdaa6`、`81ca850a2` 与 `2ecb152af`）。
 
 ```mermaid
 flowchart LR
@@ -462,13 +483,13 @@ git worktree add -b series-check ../series-check upstream-v11.1.4
 cd ../series-check
 git am ../kiln-qemu/patches/*.patch
 git diff --shortstat upstream-v11.1.4
-git diff --quiet v1.1.3 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
+git diff --quiet v1.1.4 -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo identical
 ```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-series-check-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/term-series-check-light.svg">
-  <img alt="终端：把补丁 0001 到 0005 git am 到 upstream-v11.1.4 后与 v1.1.3 源码一致" src="docs/kiln-qemu/images/term-series-check-light.svg">
+  <img alt="终端：把补丁 0001 到 0005 git am 到 upstream-v11.1.4 后与 v1.1.4 源码一致" src="docs/kiln-qemu/images/term-series-check-light.svg">
 </picture>
 
 ## 目录结构
@@ -480,6 +501,7 @@ kiln-qemu/
 ├── patches/                     # 0001–0005，基于 upstream-v11.1.4 的 git format-patch
 ├── docs/kiln-qemu/
 │   ├── PARAMETERS.md            # 参数参考
+│   ├── INPUT-SOCKETS.md         # 输入观测与控制的对接说明
 │   ├── CHANGELOG.md             # 版本变更
 │   └── images/                  # README 配图（浅色/深色 SVG）
 ├── hw/usb/host-libusb.c         # 0001、0005
@@ -492,6 +514,7 @@ kiln-qemu/
 ├── hw/nvme/ctrl.c               # 0004
 ├── hw/audio/hda-codec.c         # 0004
 ├── include/hw/…                 # 0002–0004 的头文件
+├── qemu-options.hx              # 0002
 ├── README.md                    # 英文说明
 └── README.zh-CN.md              # 本文件
 ```

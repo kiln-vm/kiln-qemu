@@ -1,18 +1,34 @@
 # kiln-qemu 扩展参数参考
 
-所有扩展参数默认关闭或保持 QEMU 上游默认行为。没有参数、始终生效的改动有三处：0001 的 USB `SET_CONFIGURATION` 修复、0002 的处理器特征、0004 的 HDA 编解码器厂商 ID。
+不传入任何扩展参数时，与原版 QEMU 11.1.4 行为一致。唯一没有参数、始终生效的是补丁 0001，它修正 USB `SET_CONFIGURATION` 的处理。
 
 ## 1. SMBIOS 扩展（补丁 0002）
 
 - **`-smbios type=3,chassis-type=<1..255>`**
   - 设置机箱类型代码（SMBIOS Type 3 offset `0x05`）：例如 `3`（Desktop）、`7`（Tower）、`9`（Laptop）、`10`（Notebook）。
-- **`-smbios type=17,form_factor=<1..255>,mem_type=<1..255>`**
-  - `form_factor`：内存物理形态，`9` = `DIMM`，`13` = `SODIMM`（默认 `9`）。
-  - `mem_type`：内存代际，`24` = `DDR3`，`26` = `DDR4`，`34` = `DDR5`（默认 `7` = `RAM`）；显式指定 `mem_type` 时自动填充 `64-bit` 总线位宽与 `Synchronous`（`0x0080`）细节标志。
+  - 默认 `1`（Other）。
+- **`-smbios type=4,...`**：处理器特征（SMBIOS Type 4 offset `0x26`），默认 `0x02`（Unknown）
+  - `processor-characteristics=auto`：按客户机的 CPU 型号和拓扑填写，有的才置位（仅 x86）。
+  - 下面各项单独设置一位，可以单独用，也可以和 `auto` 一起用；写了的项以写的为准，与先后顺序无关。
 
-- **处理器特征（无参数，仅 x86）**
-  - SMBIOS Type 4 offset `0x26` 按客户机的 CPU 型号和拓扑填写，上游固定为 `0x02`（Unknown）。
-  - `0x04` 64 位；`0x08` 每插槽多于一核；`0x10` 每核多于一线程；`0x20` 执行保护（NX）；`0x40` 虚拟化扩展（SVM 或 VMX）。
+    | 参数（`on\|off`） | 位 | 含义 | `auto` 时何时置位 |
+    | :--- | :--- | :--- | :--- |
+    | `processor-64bit` | `0x04` | 64 位 | CPU 有长模式 |
+    | `processor-multi-core` | `0x08` | 多核 | 每插槽多于一核 |
+    | `processor-hw-thread` | `0x10` | 硬件线程 | 每核多于一线程 |
+    | `processor-nx` | `0x20` | 执行保护 | CPU 有 NX |
+    | `processor-virt` | `0x40` | 虚拟化扩展 | CPU 有 SVM 或 VMX |
+    | `processor-power-control` | `0x80` | 功耗与性能控制 | 不置位，需要时自己写 `on` |
+
+- **`-smbios type=16,error-correction=<1..7>`**
+  - 内存纠错类型（SMBIOS Type 16 offset `0x06`）：`3` = 无，`4` = 奇偶校验，`5` = 单比特 ECC，`6` = 多比特 ECC，`7` = CRC（默认 `6`）。
+- **`-smbios type=17,...`**
+  - `form_factor=<1..255>`：内存物理形态，`9` = `DIMM`，`13` = `SODIMM`（默认 `9`）。
+  - `mem_type=<1..255>`：内存代际，`24` = `DDR3`，`26` = `DDR4`，`34` = `DDR5`（默认 `7` = `RAM`）。
+  - `total_width=<1..65535>` / `data_width=<1..65535>`：总位宽与数据位宽，单位是位；带 ECC 的内存条总位宽是 `72`。默认未知（`0xFFFF`），写了 `mem_type` 时默认 `64`。
+  - `type_detail=<1..65535>`：类型细节标志，例如 `0x80` = `Synchronous`。默认 `0x02`（Other），写了 `mem_type` 时默认 `0x80`。
+
+数值超出范围时 QEMU 报错，不会启动。同一个 `type` 写多次时，后写的项覆盖先写的同名项。
 
 ## 2. ACPI 扩展（补丁 0003）
 
@@ -31,6 +47,11 @@
   - `x-id-device=0xXXXX`
   - `x-id-subvendor=0xXXXX`（Type 0 写入 `0x2C`；Type 1 PCIe 桥写入 `PCI_CAP_ID_SSVID + 4`）
   - `x-id-subdevice=0xXXXX`（Type 0 写入 `0x2E`；Type 1 PCIe 桥写入 `PCI_CAP_ID_SSVID + 6`）
+  - 默认 `0`，表示保持设备原来的值；四项互不影响，可以只写其中一项。
+- **模拟 HDA 编解码器（`-device hda-output|hda-duplex|hda-micro,...`）**：同名的四个参数，改的是编解码器自己的 ID，默认 `0` 同样表示不改。
+  - `x-id-vendor` / `x-id-device`：编解码器 ID（参数 `0x00`）的高 16 位 / 低 16 位。
+  - `x-id-subvendor` / `x-id-subdevice`：子系统 ID（参数 `0x01` 与 `GET_SUBSYSTEM_ID`）的高 16 位 / 低 16 位。
+  - 不写时与上游相同，例如默认 `mixer=on` 的 `hda-duplex` 两个 ID 都是 `0x1af40022`。
 
 ## 4. USB 透传输入观测与控制桥接（补丁 0005，仅 Linux）
 

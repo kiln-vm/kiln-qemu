@@ -1,5 +1,17 @@
 # kiln-qemu 更新日志
 
+## [v1.1.4] - 2026-12-28
+
+`0002`、`0004` 里写死的值都改成参数，重新导出 `patches/0002`（并入 `cdbf5f33e`）与 `patches/0004`（并入 `6aa0428f3`）。从这一版起，除 `0001` 修正的 USB 错误外，不写参数就和原版 QEMU 11.1.4 一样：
+
+- **0002（SMBIOS Type 4）**：处理器特征改为可选。`processor-characteristics=auto` 按客户机 CPU 填写，`processor-64bit`、`-multi-core`、`-hw-thread`、`-nx`、`-virt`、`-power-control` 逐项设置。**v1.1.3 不写参数也会自动填写，升级后要写 `auto` 才有同样的值**；kiln-hardware-profile 的预设会写上。
+- **0002（SMBIOS Type 16）**：新增 `error-correction`，设置内存纠错类型，默认仍是上游的 `6`（多比特 ECC）。
+- **0002（SMBIOS Type 17）**：新增 `total_width`、`data_width`、`type_detail`。之前写了 `mem_type`，这三项就固定为 64 位和 `0x80`，不能单独改。
+- **0002**：`chassis-type`、`form_factor`、`mem_type` 超出 1–255 时报错。之前会悄悄变成另一个值，例如 `chassis-type=300` 变成 `44`。
+- **0002**：`-help` 补上本补丁新增的全部 `-smbios` 参数。
+- **0004（HDA）**：编解码器厂商 ID 恢复为上游的 `0x1af4`，不再写死成 `0x10ec`；`hda-output`、`hda-duplex`、`hda-micro` 新增 `x-id-vendor`、`x-id-device`、`x-id-subvendor`、`x-id-subdevice`。
+- **0004（NVMe）**：只写 `x-id-vendor` 或 `x-id-device` 其中一个时，另一个保持原来的值。之前会变成 `0x0000`。
+
 ## [v1.1.3] - 2026-12-28
 
 `0002` 增加处理器特征，重新导出 `patches/0002`（合并 `65fe9aebd` 与 `ce520b147`），没有新增参数：
