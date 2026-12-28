@@ -49,7 +49,8 @@ static SmbiosEntryPoint ep;
 static int smbios_type4_count = 0;
 static bool smbios_have_defaults;
 static uint32_t smbios_cpuid_version, smbios_cpuid_features;
-static uint16_t smbios_processor_characteristics = SMBIOS_PROCESSOR_UNKNOWN;
+/* The guest CPU's characteristics, for processor-characteristics=auto */
+static uint16_t smbios_processor_characteristics;
 
 DECLARE_BITMAP(smbios_have_binfile_bitmap, SMBIOS_MAX_TYPE + 1);
 DECLARE_BITMAP(smbios_have_fields_bitmap, SMBIOS_MAX_TYPE + 1);
@@ -63,7 +64,7 @@ static struct {
 
 static struct {
     const char *manufacturer, *version, *serial, *asset, *sku;
-    uint8_t chassis_type;
+    uint16_t chassis_type;
 } type3 = {
     .chassis_type = 0x01, /* Other */
 };
@@ -81,11 +82,26 @@ static struct {
     uint64_t max_speed;
     uint64_t current_speed;
     uint64_t processor_id;
+    bool characteristics_auto;
+    uint16_t characteristics_on, characteristics_off;
 } type4 = {
     .max_speed = DEFAULT_CPU_SPEED,
     .current_speed = DEFAULT_CPU_SPEED,
     .processor_id = 0,
     .processor_family = 0x01, /* Other */
+};
+
+/* Options that each set one bit of the type 4 processor characteristics */
+static const struct {
+    const char *name;
+    uint16_t bit;
+} type4_characteristics[] = {
+    { "processor-64bit", SMBIOS_PROCESSOR_64BIT },
+    { "processor-multi-core", SMBIOS_PROCESSOR_MULTI_CORE },
+    { "processor-hw-thread", SMBIOS_PROCESSOR_HW_THREAD },
+    { "processor-nx", SMBIOS_PROCESSOR_EXEC_PROTECTION },
+    { "processor-virt", SMBIOS_PROCESSOR_ENHANCED_VIRT },
+    { "processor-power-control", SMBIOS_PROCESSOR_POWER_CONTROL },
 };
 
 struct type8_instance {
@@ -111,10 +127,16 @@ static struct {
 } type11;
 
 static struct {
+    uint16_t error_correction;
+} type16 = {
+    .error_correction = 0x06, /* Multi-bit ECC (for Microsoft, per SeaBIOS) */
+};
+
+static struct {
     const char *loc_pfx, *bank, *manufacturer, *serial, *asset, *part;
     uint16_t speed;
-    uint8_t form_factor;
-    uint8_t mem_type;
+    uint16_t form_factor, mem_type;
+    uint16_t total_width, data_width, type_detail;
 } type17;
 
 static QEnumLookup type41_kind_lookup = {
@@ -341,6 +363,34 @@ static const QemuOptDesc qemu_smbios_type4_opts[] = {
         .name = "processor-id",
         .type = QEMU_OPT_NUMBER,
         .help = "processor id",
+    }, {
+        .name = "processor-characteristics",
+        .type = QEMU_OPT_STRING,
+        .help = "auto: set the characteristics the guest CPU has",
+    }, {
+        .name = "processor-64bit",
+        .type = QEMU_OPT_BOOL,
+        .help = "64-bit capable",
+    }, {
+        .name = "processor-multi-core",
+        .type = QEMU_OPT_BOOL,
+        .help = "more than one core",
+    }, {
+        .name = "processor-hw-thread",
+        .type = QEMU_OPT_BOOL,
+        .help = "more than one hardware thread per core",
+    }, {
+        .name = "processor-nx",
+        .type = QEMU_OPT_BOOL,
+        .help = "execute protection",
+    }, {
+        .name = "processor-virt",
+        .type = QEMU_OPT_BOOL,
+        .help = "enhanced virtualization (AMD-V, VT-x)",
+    }, {
+        .name = "processor-power-control",
+        .type = QEMU_OPT_BOOL,
+        .help = "power/performance control",
     },
     { /* end of list */ }
 };
@@ -446,6 +496,19 @@ static const QemuOptDesc qemu_smbios_type11_opts[] = {
     { /* end of list */ }
 };
 
+static const QemuOptDesc qemu_smbios_type16_opts[] = {
+    {
+        .name = "type",
+        .type = QEMU_OPT_NUMBER,
+        .help = "SMBIOS element type",
+    },{
+        .name = "error-correction",
+        .type = QEMU_OPT_NUMBER,
+        .help = "memory error correction (SMBIOS: 3=None, 6=Multi-bit ECC)",
+    },
+    { /* end of list */ }
+};
+
 static const QemuOptDesc qemu_smbios_type17_opts[] = {
     {
         .name = "type",
@@ -487,6 +550,18 @@ static const QemuOptDesc qemu_smbios_type17_opts[] = {
         .name = "mem_type",
         .type = QEMU_OPT_NUMBER,
         .help = "memory type (SMBIOS: 24=DDR3, 26=DDR4, 34=DDR5)",
+    },{
+        .name = "total_width",
+        .type = QEMU_OPT_NUMBER,
+        .help = "total width in bits, with error correction bits",
+    },{
+        .name = "data_width",
+        .type = QEMU_OPT_NUMBER,
+        .help = "data width in bits",
+    },{
+        .name = "type_detail",
+        .type = QEMU_OPT_NUMBER,
+        .help = "memory type detail bits (SMBIOS: 0x80=Synchronous)",
     },
     { /* end of list */ }
 };
@@ -692,6 +767,23 @@ static void smbios_build_type_3_table(void)
     SMBIOS_BUILD_TABLE_POST;
 }
 
+/*
+ * "auto" starts from what the guest CPU has, then each option that was given
+ * sets or clears its bit. Without any of them the field stays Unknown.
+ */
+static uint16_t smbios_type4_characteristics(void)
+{
+    uint16_t val = 0;
+
+    if (type4.characteristics_auto) {
+        val = smbios_processor_characteristics;
+    }
+    val |= type4.characteristics_on;
+    val &= ~type4.characteristics_off;
+
+    return val ? val : SMBIOS_PROCESSOR_UNKNOWN;
+}
+
 static void smbios_build_type_4_table(MachineState *ms, unsigned instance,
                                       SmbiosEntryPointType ep_type,
                                       Error **errp)
@@ -742,8 +834,7 @@ static void smbios_build_type_4_table(MachineState *ms, unsigned instance,
 
     t->thread_count = (threads_per_socket > 255) ? 0xFF : threads_per_socket;
 
-    t->processor_characteristics =
-        cpu_to_le16(smbios_processor_characteristics);
+    t->processor_characteristics = cpu_to_le16(smbios_type4_characteristics());
     t->processor_family2 = cpu_to_le16(type4.processor_family);
 
     if (tbl_len == SMBIOS_TYPE_4_LEN_V30) {
@@ -873,7 +964,7 @@ static void smbios_build_type_16_table(unsigned dimm_cnt)
 
     t->location = 0x01; /* Other */
     t->use = 0x03; /* System memory */
-    t->error_correction = 0x06; /* Multi-bit ECC (for Microsoft, per SeaBIOS) */
+    t->error_correction = type16.error_correction;
     size_kb = QEMU_ALIGN_UP(current_machine->ram_size, KiB) / KiB;
     if (size_kb < MAX_T16_STD_SZ) {
         t->maximum_capacity = cpu_to_le32(size_kb);
@@ -895,13 +986,16 @@ static void smbios_build_type_17_table(unsigned instance, uint64_t size)
 {
     char loc_str[128];
     uint64_t size_mb;
+    /* mem_type alone describes a 64-bit synchronous module */
+    uint16_t width = type17.mem_type ? 64 : 0xFFFF; /* Unknown */
+    uint16_t detail = type17.mem_type ? 0x80 : 0x02; /* Synchronous : Other */
 
     SMBIOS_BUILD_TABLE_PRE(17, T17_BASE + instance, true); /* required */
 
     t->physical_memory_array_handle = cpu_to_le16(0x1000); /* Type 16 above */
     t->memory_error_information_handle = cpu_to_le16(0xFFFE); /* Not provided */
-    t->total_width = cpu_to_le16(0xFFFF); /* Unknown */
-    t->data_width = cpu_to_le16(0xFFFF); /* Unknown */
+    t->total_width = cpu_to_le16(type17.total_width ?: width);
+    t->data_width = cpu_to_le16(type17.data_width ?: width);
     size_mb = QEMU_ALIGN_UP(size, MiB) / MiB;
     if (size_mb < MAX_T17_STD_SZ) {
         t->size = cpu_to_le16(size_mb);
@@ -917,13 +1011,7 @@ static void smbios_build_type_17_table(unsigned instance, uint64_t size)
     SMBIOS_TABLE_SET_STR(17, device_locator_str, loc_str);
     SMBIOS_TABLE_SET_STR(17, bank_locator_str, type17.bank);
     t->memory_type = type17.mem_type ? type17.mem_type : 0x07; /* RAM */
-    if (type17.mem_type) {
-        t->total_width = cpu_to_le16(64);
-        t->data_width = cpu_to_le16(64);
-        t->type_detail = cpu_to_le16(0x0080); /* Synchronous */
-    } else {
-        t->type_detail = cpu_to_le16(0x02); /* Other */
-    }
+    t->type_detail = cpu_to_le16(type17.type_detail ?: detail);
     t->speed = cpu_to_le16(type17.speed);
     SMBIOS_TABLE_SET_STR(17, manufacturer_str, type17.manufacturer);
     SMBIOS_TABLE_SET_STR(17, serial_number_str, type17.serial);
@@ -1284,6 +1372,53 @@ static void save_opt(const char **dest, QemuOpts *opts, const char *name)
     }
 }
 
+/* Save a number that was given; one the field cannot hold is an error */
+static bool save_opt_num(uint16_t *dest, QemuOpts *opts, const char *name,
+                         uint16_t max, Error **errp)
+{
+    uint64_t val;
+
+    if (!qemu_opt_get(opts, name)) {
+        return true;
+    }
+    val = qemu_opt_get_number(opts, name, 0);
+    if (val < 1 || val > max) {
+        error_setg(errp, "SMBIOS %s must be 1 to %u", name, max);
+        return false;
+    }
+    *dest = val;
+    return true;
+}
+
+static void save_type4_characteristics(QemuOpts *opts, Error **errp)
+{
+    const char *val = qemu_opt_get(opts, "processor-characteristics");
+    int i;
+
+    if (val) {
+        if (strcmp(val, "auto") != 0) {
+            error_setg(errp, "SMBIOS processor-characteristics must be 'auto'");
+            return;
+        }
+        type4.characteristics_auto = true;
+    }
+
+    for (i = 0; i < ARRAY_SIZE(type4_characteristics); i++) {
+        const char *name = type4_characteristics[i].name;
+        uint16_t bit = type4_characteristics[i].bit;
+
+        if (!qemu_opt_get(opts, name)) {
+            continue;
+        }
+        if (qemu_opt_get_bool(opts, name, false)) {
+            type4.characteristics_on |= bit;
+            type4.characteristics_off &= ~bit;
+        } else {
+            type4.characteristics_on &= ~bit;
+            type4.characteristics_off |= bit;
+        }
+    }
+}
 
 struct opt_list {
     size_t *ndest;
@@ -1495,9 +1630,8 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
             save_opt(&type3.serial, opts, "serial");
             save_opt(&type3.asset, opts, "asset");
             save_opt(&type3.sku, opts, "sku");
-            if (qemu_opt_get(opts, "chassis-type")) {
-                type3.chassis_type = qemu_opt_get_number(opts, "chassis-type", 0x01);
-            }
+            save_opt_num(&type3.chassis_type, opts, "chassis-type",
+                         UINT8_MAX, errp);
             return;
         case 4:
             if (!qemu_opts_validate(opts, qemu_smbios_type4_opts, errp)) {
@@ -1522,7 +1656,9 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
                 type4.current_speed > UINT16_MAX) {
                 error_setg(errp, "SMBIOS CPU speed is too large (> %d)",
                            UINT16_MAX);
+                return;
             }
+            save_type4_characteristics(opts, errp);
             return;
         case 8:
             if (!qemu_opts_validate(opts, qemu_smbios_type8_opts, errp)) {
@@ -1566,6 +1702,13 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
                 return;
             }
             return;
+        case 16:
+            if (!qemu_opts_validate(opts, qemu_smbios_type16_opts, errp)) {
+                return;
+            }
+            save_opt_num(&type16.error_correction, opts, "error-correction",
+                         0x07 /* CRC */, errp);
+            return;
         case 17:
             if (!qemu_opts_validate(opts, qemu_smbios_type17_opts, errp)) {
                 return;
@@ -1577,8 +1720,18 @@ void smbios_entry_add(QemuOpts *opts, Error **errp)
             save_opt(&type17.asset, opts, "asset");
             save_opt(&type17.part, opts, "part");
             type17.speed = qemu_opt_get_number(opts, "speed", 0);
-            type17.form_factor = qemu_opt_get_number(opts, "form_factor", 0);
-            type17.mem_type = qemu_opt_get_number(opts, "mem_type", 0);
+            if (!save_opt_num(&type17.form_factor, opts, "form_factor",
+                              UINT8_MAX, errp) ||
+                !save_opt_num(&type17.mem_type, opts, "mem_type",
+                              UINT8_MAX, errp) ||
+                !save_opt_num(&type17.total_width, opts, "total_width",
+                              UINT16_MAX, errp) ||
+                !save_opt_num(&type17.data_width, opts, "data_width",
+                              UINT16_MAX, errp) ||
+                !save_opt_num(&type17.type_detail, opts, "type_detail",
+                              UINT16_MAX, errp)) {
+                return;
+            }
             return;
         case 41: {
             struct type41_instance *t41_i;

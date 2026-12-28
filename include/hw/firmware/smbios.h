@@ -189,6 +189,7 @@ struct smbios_type_3 {
 #define SMBIOS_PROCESSOR_HW_THREAD          (1 << 4)
 #define SMBIOS_PROCESSOR_EXEC_PROTECTION    (1 << 5)
 #define SMBIOS_PROCESSOR_ENHANCED_VIRT      (1 << 6)
+#define SMBIOS_PROCESSOR_POWER_CONTROL      (1 << 7)
 
 /* SMBIOS type 4 - Processor Information (v2.6) */
 struct smbios_type_4 {

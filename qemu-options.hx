@@ -2857,18 +2857,26 @@ DEF("smbios", HAS_ARG, QEMU_OPTION_smbios,
     "              [,asset=str][,location=str]\n"
     "                specify SMBIOS type 2 fields\n"
     "-smbios type=3[,manufacturer=str][,version=str][,serial=str][,asset=str]\n"
-    "              [,sku=str]\n"
+    "              [,sku=str][,chassis-type=%d]\n"
     "                specify SMBIOS type 3 fields\n"
     "-smbios type=4[,sock_pfx=str][,manufacturer=str][,version=str][,serial=str]\n"
     "              [,asset=str][,part=str][,max-speed=%d][,current-speed=%d]\n"
     "              [,processor-family=%d][,processor-id=%d]\n"
+    "              [,processor-characteristics=auto][,processor-64bit=on|off]\n"
+    "              [,processor-multi-core=on|off][,processor-hw-thread=on|off]\n"
+    "              [,processor-nx=on|off][,processor-virt=on|off]\n"
+    "              [,processor-power-control=on|off]\n"
     "                specify SMBIOS type 4 fields\n"
     "-smbios type=8[,external_reference=str][,internal_reference=str][,connector_type=%d][,port_type=%d]\n"
     "                specify SMBIOS type 8 fields\n"
     "-smbios type=11[,value=str][,path=filename]\n"
     "                specify SMBIOS type 11 fields\n"
+    "-smbios type=16[,error-correction=%d]\n"
+    "                specify SMBIOS type 16 fields\n"
     "-smbios type=17[,loc_pfx=str][,bank=str][,manufacturer=str][,serial=str]\n"
-    "               [,asset=str][,part=str][,speed=%d]\n"
+    "               [,asset=str][,part=str][,speed=%d][,form_factor=%d]\n"
+    "               [,mem_type=%d][,total_width=%d][,data_width=%d]\n"
+    "               [,type_detail=%d]\n"
     "                specify SMBIOS type 17 fields\n"
     "-smbios type=41[,designation=str][,kind=str][,instance=%d][,pcidev=str]\n"
     "                specify SMBIOS type 41 fields\n",
@@ -2886,11 +2894,16 @@ SRST
 ``-smbios type=2[,manufacturer=str][,product=str][,version=str][,serial=str][,asset=str][,location=str]``
     Specify SMBIOS type 2 fields
 
-``-smbios type=3[,manufacturer=str][,version=str][,serial=str][,asset=str][,sku=str]``
+``-smbios type=3[,manufacturer=str][,version=str][,serial=str][,asset=str][,sku=str][,chassis-type=%d]``
     Specify SMBIOS type 3 fields
 
-``-smbios type=4[,sock_pfx=str][,manufacturer=str][,version=str][,serial=str][,asset=str][,part=str][,processor-family=%d][,processor-id=%d]``
+``-smbios type=4[,sock_pfx=str][,manufacturer=str][,version=str][,serial=str][,asset=str][,part=str][,processor-family=%d][,processor-id=%d][,processor-characteristics=auto][,processor-64bit=on|off][,processor-multi-core=on|off][,processor-hw-thread=on|off][,processor-nx=on|off][,processor-virt=on|off][,processor-power-control=on|off]``
     Specify SMBIOS type 4 fields
+
+    By default the processor characteristics are reported as unknown.
+    ``processor-characteristics=auto`` sets the ones that the guest CPU
+    model and topology have (x86 only). Each of the ``on|off`` options sets
+    or clears one characteristic, also on top of ``auto``.
 
 ``-smbios type=9[,slot_designation=str][,slot_type=%d][,slot_data_bus_width=%d][,current_usage=%d][,slot_length=%d][,slot_id=%d][,slot_characteristics1=%d][,slot_characteristics12=%d][,pci_device=str]``
     Specify SMBIOS type 9 fields
@@ -2934,8 +2947,17 @@ SRST
               String 3: myapp:some extra data
 
 
-``-smbios type=17[,loc_pfx=str][,bank=str][,manufacturer=str][,serial=str][,asset=str][,part=str][,speed=%d]``
+``-smbios type=16[,error-correction=%d]``
+    Specify SMBIOS type 16 fields
+
+    ``error-correction`` is the memory error correction type from the SMBIOS
+    specification, for example 3 for none. The default is 6, multi-bit ECC.
+
+``-smbios type=17[,loc_pfx=str][,bank=str][,manufacturer=str][,serial=str][,asset=str][,part=str][,speed=%d][,form_factor=%d][,mem_type=%d][,total_width=%d][,data_width=%d][,type_detail=%d]``
     Specify SMBIOS type 17 fields
+
+    With ``mem_type`` alone, both widths are 64 bits and the type detail is
+    0x80, synchronous.
 
 ``-smbios type=41[,designation=str][,kind=str][,instance=%d][,pcidev=str]``
     Specify SMBIOS type 41 fields
