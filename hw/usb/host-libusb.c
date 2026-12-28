@@ -71,6 +71,7 @@
 #define USB_HOST_INPUT_REPORT_VERSION 1
 #define USB_HOST_INPUT_REPORT_HEADER_SIZE 32
 #define USB_HOST_INPUT_REPORT_DATA_SIZE 64
+#define USB_HOST_INPUT_REPORT_SNDBUF (1024 * 1024)
 #define USB_HOST_INPUT_CONTROL_MAGIC 0x31434652U /* "RFC1" in little endian */
 #define USB_HOST_INPUT_CONTROL_VERSION 2
 #define USB_HOST_INPUT_CONTROL_COMMAND_SIZE 32
@@ -147,6 +148,7 @@ struct USBHostDevice {
     int32_t                          input_control_pending_y;
     int64_t                          input_control_deadline_ns;
     int64_t                          input_control_primary_deadline_ns;
+    QEMUTimer                        *input_control_primary_timer;
     bool                             input_control_primary_down;
     bool                             input_control_pending_button_event;
     uint64_t                         input_control_last_sequence;
@@ -260,6 +262,53 @@ static void usb_host_detach_kernel(USBHostDevice *s);
 static void usb_host_attach_kernel(USBHostDevice *s);
 
 #ifdef CONFIG_LINUX
+static void usb_host_input_observer_accept(void *opaque);
+
+/* Drop the client and serve the next one waiting in the listen backlog. */
+static void usb_host_input_observer_disconnect(USBHostDevice *s)
+{
+    qemu_set_fd_handler(s->input_report_client_fd, NULL, NULL, NULL);
+    close(s->input_report_client_fd);
+    s->input_report_client_fd = -1;
+    qemu_set_fd_handler(s->input_report_fd,
+                        usb_host_input_observer_accept, NULL, s);
+}
+
+/* Clients only receive: discard what they send, notice when they leave. */
+static void usb_host_input_observer_client_ready(void *opaque)
+{
+    USBHostDevice *s = opaque;
+    uint8_t discard[256];
+    ssize_t received;
+
+    received = recv(s->input_report_client_fd, discard, sizeof(discard),
+                    MSG_DONTWAIT);
+    if (received == 0 ||
+        (received < 0 && errno != EAGAIN && errno != EWOULDBLOCK &&
+         errno != EINTR)) {
+        usb_host_input_observer_disconnect(s);
+    }
+}
+
+static void usb_host_input_observer_accept(void *opaque)
+{
+    USBHostDevice *s = opaque;
+    int sndbuf = USB_HOST_INPUT_REPORT_SNDBUF;
+    int fd;
+
+    fd = accept4(s->input_report_fd, NULL, NULL,
+                 SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if (fd < 0) {
+        return;
+    }
+
+    /* Best effort: the kernel caps this at net.core.wmem_max. */
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
+    s->input_report_client_fd = fd;
+    qemu_set_fd_handler(s->input_report_fd, NULL, NULL, NULL);
+    qemu_set_fd_handler(fd, usb_host_input_observer_client_ready, NULL, s);
+}
+
 static void usb_host_input_observer_init(USBHostDevice *s)
 {
     struct sockaddr_un addr = { 0 };
@@ -297,8 +346,18 @@ static void usb_host_input_observer_init(USBHostDevice *s)
         s->input_report_fd = -1;
         return;
     }
+    if (chmod(s->input_report_socket, 0666) < 0) {
+        warn_report("usb-host input observer failed to set socket mode: %s",
+                    strerror(errno));
+        unlink(s->input_report_socket);
+        close(s->input_report_fd);
+        s->input_report_fd = -1;
+        return;
+    }
 
     s->input_report_client_fd = -1;
+    qemu_set_fd_handler(s->input_report_fd,
+                        usb_host_input_observer_accept, NULL, s);
     info_report("usb-host input observer listening on %s for endpoint 0x%02x",
                 s->input_report_socket, s->input_report_endpoint);
 }
@@ -306,14 +365,14 @@ static void usb_host_input_observer_init(USBHostDevice *s)
 
 static void usb_host_input_observer_close(USBHostDevice *s)
 {
-    if (s->input_report_client_fd >= 0) {
-        close(s->input_report_client_fd);
-        s->input_report_client_fd = -1;
-    }
     if (s->input_report_fd < 0) {
         return;
     }
+    if (s->input_report_client_fd >= 0) {
+        usb_host_input_observer_disconnect(s);
+    }
 
+    qemu_set_fd_handler(s->input_report_fd, NULL, NULL, NULL);
     close(s->input_report_fd);
     s->input_report_fd = -1;
     if (s->input_report_socket && s->input_report_socket[0]) {
@@ -333,7 +392,6 @@ static void usb_host_input_observer_emit(USBHostDevice *s, USBPacket *p,
     uint8_t endpoint = USB_DIR_IN | p->ep->nr;
     size_t copy_len;
     ssize_t sent;
-    int client_fd;
 
     if (s->input_report_fd < 0 ||
         (s->input_report_endpoint &&
@@ -359,28 +417,28 @@ static void usb_host_input_observer_emit(USBHostDevice *s, USBPacket *p,
     memcpy(report.data, data, copy_len);
 
     if (s->input_report_client_fd < 0) {
-        s->input_report_client_fd = accept4(s->input_report_fd, NULL, NULL,
-                                            SOCK_CLOEXEC | SOCK_NONBLOCK);
-    }
-    client_fd = s->input_report_client_fd;
-    if (client_fd < 0) {
         s->input_report_dropped++;
         return;
     }
 
-    sent = send(client_fd, &report, sizeof(report),
+    sent = send(s->input_report_client_fd, &report, sizeof(report),
                 MSG_DONTWAIT | MSG_NOSIGNAL);
-    if (sent != sizeof(report)) {
-        s->input_report_dropped++;
-        if (sent < 0) {
-            close(client_fd);
-            s->input_report_client_fd = -1;
-        }
+    if (sent == sizeof(report)) {
         return;
     }
+
+    s->input_report_dropped++;
+    if (sent < 0 &&
+        (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+        /* Slow client: lose this frame, which shows as a sequence gap. */
+        return;
+    }
+    /* The client is gone, or a partial frame broke the stream framing. */
+    usb_host_input_observer_disconnect(s);
 }
 
 static void usb_host_input_control_ready(void *opaque);
+static void usb_host_input_control_primary_timeout(void *opaque);
 
 static void usb_host_input_control_init(USBHostDevice *s)
 {
@@ -513,6 +571,9 @@ static void usb_host_input_control_init(USBHostDevice *s)
         goto fail_unlink;
     }
 
+    s->input_control_primary_timer =
+        timer_new_ns(QEMU_CLOCK_REALTIME,
+                     usb_host_input_control_primary_timeout, s);
     qemu_set_fd_handler(s->input_control_fd,
                         usb_host_input_control_ready, NULL, s);
     info_report("usb-host input control enabled: endpoint=0x%02x "
@@ -546,6 +607,8 @@ static void usb_host_input_control_close(USBHostDevice *s)
     qemu_set_fd_handler(s->input_control_fd, NULL, NULL, NULL);
     close(s->input_control_fd);
     s->input_control_fd = -1;
+    timer_free(s->input_control_primary_timer);
+    s->input_control_primary_timer = NULL;
     unlink(s->input_control_socket);
     info_report("usb-host input control stopped: received=%" PRIu64
                 " applied=%" PRIu64 " rejected=%" PRIu64
@@ -662,12 +725,15 @@ static void usb_host_input_control_receive(USBHostDevice *s, int64_t now_ns)
             s->input_control_primary_down = true;
             s->input_control_primary_deadline_ns = deadline_ns;
             s->input_control_pending_button_event = true;
+            /* Expiry is strict (now > deadline), so fire just after it. */
+            timer_mod(s->input_control_primary_timer, deadline_ns + 1);
             continue;
         }
         if (flags == USB_HOST_INPUT_CONTROL_FLAG_PRIMARY_UP) {
             s->input_control_primary_down = false;
             s->input_control_primary_deadline_ns = 0;
             s->input_control_pending_button_event = true;
+            timer_del(s->input_control_primary_timer);
             continue;
         }
         had_pending = s->input_control_pending_x ||
@@ -882,6 +948,15 @@ static void usb_host_input_control_ready(void *opaque)
     usb_host_input_control_expire(s, now_ns);
     usb_host_input_control_receive(s, now_ns);
     usb_host_input_control_kick(s);
+}
+
+/*
+ * Release a held primary button once its TTL is over, even when the device
+ * is idle and the client that pressed it is gone.
+ */
+static void usb_host_input_control_primary_timeout(void *opaque)
+{
+    usb_host_input_control_kick(opaque);
 }
 #else
 static void usb_host_input_observer_init(USBHostDevice *s) { }
@@ -2379,7 +2454,6 @@ static void usb_host_handle_control(USBDevice *udev, USBPacket *p,
     }
 
     p->status = USB_RET_ASYNC;
-    usb_host_input_control_kick(s);
 }
 
 static void usb_host_handle_data(USBDevice *udev, USBPacket *p)
@@ -2481,6 +2555,8 @@ static void usb_host_handle_data(USBDevice *udev, USBPacket *p)
     }
 
     p->status = USB_RET_ASYNC;
+    /* Deltas above max-step, or queued while no transfer was waiting. */
+    usb_host_input_control_kick(s);
 }
 
 static void usb_host_flush_ep_queue(USBDevice *dev, USBEndpoint *ep)
