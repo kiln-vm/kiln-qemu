@@ -1293,6 +1293,8 @@ static int xhci_ep_nuke_xfers(XHCIState *xhci, unsigned int slotid,
         }
         xhci_ep_free_xfer(xfer);
     }
+    /* may also be set without a transfer, see TRANSFER_LIMIT */
+    timer_del(epctx->kick_timer);
 
     ep = xhci_epid_to_usbep(epctx);
     if (ep) {
@@ -1792,11 +1794,22 @@ static void xhci_calc_iso_kick(XHCIState *xhci, XHCITransfer *xfer,
             xfer->mfindex_kick = asap;
         }
     } else {
-        xfer->mfindex_kick = ((xfer->trbs[0].control >> TRB_TR_FRAMEID_SHIFT)
-                              & TRB_TR_FRAMEID_MASK) << 3;
-        xfer->mfindex_kick |= mfindex & ~0x3fff;
-        if (xfer->mfindex_kick + 0x100 < mfindex) {
-            xfer->mfindex_kick += 0x4000;
+        /*
+         * The Frame ID comes around every 2048 ms. Software must not schedule
+         * a TD more than 895 ms ahead (4.11.2.5), so a frame further away than
+         * that has already passed. Run such a late TD at once, waiting until
+         * its number comes around again would stop the endpoint for up to two
+         * seconds.
+         */
+        uint64_t frame = ((xfer->trbs[0].control >> TRB_TR_FRAMEID_SHIFT)
+                          & TRB_TR_FRAMEID_MASK) << 3;
+        uint64_t ahead = (frame - mfindex) & 0x3fff;
+
+        if (ahead <= 895 * 8) {
+            xfer->mfindex_kick = mfindex + ahead;
+        } else {
+            /* the controller may not have been running for that long */
+            xfer->mfindex_kick = mfindex - MIN(0x4000 - ahead, mfindex);
         }
     }
 }
@@ -2044,6 +2057,14 @@ static void xhci_kick_epctx(XHCIEPContext *epctx, unsigned int streamid)
         }
         if (count++ > TRANSFER_LIMIT) {
             trace_usb_xhci_enforced_limit("transfers");
+            if (epctx->type == ET_ISO_OUT || epctx->type == ET_ISO_IN) {
+                /*
+                 * More late TDs than we handle in one go. Continue in the
+                 * next microframe, there may be no other doorbell for them.
+                 */
+                timer_mod(epctx->kick_timer,
+                          qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 125000);
+            }
             break;
         }
     }

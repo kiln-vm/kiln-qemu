@@ -43,6 +43,7 @@
 #define TRB_C                   (1 << 0)
 #define TRB_TR_IOC              (1 << 5)
 #define TRB_TR_SIA              (1U << 31)
+#define TRB_TR_FRAMEID(frame)   (((frame) & 0x7ff) << 20)
 #define TRB_TYPE(t)             ((t) << 10)
 #define TRB_GET_TYPE(control)   (((control) >> 10) & 0x3f)
 #define TRB_GET_CCODE(status)   ((status) >> 24)
@@ -50,13 +51,16 @@
 
 #define TR_NORMAL              1
 #define TR_ISOCH                5
+#define TR_LINK                 6
 #define CR_ENABLE_SLOT          9
 #define CR_ADDRESS_DEVICE       11
 #define CR_CONFIGURE_ENDPOINT   12
+#define CR_STOP_ENDPOINT        15
 #define ER_TRANSFER             32
 #define ER_COMMAND_COMPLETE     33
 #define CC_SUCCESS              1
 #define CC_TRB_ERROR            5
+#define CC_STALL_ERROR          6
 
 #define EP_TYPE_ISOCH_OUT       1
 #define EP_TYPE_CONTROL         4
@@ -455,6 +459,136 @@ static void test_xhci_isoch_mfindex_32bit(void)
     xhci_test_end(&x);
 }
 
+/*
+ * An isoch TD without SIA names the frame it wants to run in. Software must
+ * not schedule it more than 895 ms ahead, so any other Frame ID is one that
+ * has passed. Such a TD is late and has to run at once, not when its number
+ * comes around again two seconds later.
+ */
+static void test_xhci_isoch_frame_id(void)
+{
+    static const struct {
+        unsigned int now;       /* frames since the controller was started */
+        int ahead;              /* frames until the TD is due */
+    } tests[] = {
+        {   10,   -33 },        /* before the controller was started */
+        { 1000,     0 },
+        { 1001,    10 },
+        { 1100,   895 },
+        { 2040,   100 },        /* after the Frame ID has wrapped */
+        { 3000,    -1 },
+        { 3001,   -32 },
+        { 3002,   -33 },
+        { 3003,  -136 },
+        { 3004, -1152 },
+        { 4096,    -1 },        /* before the Frame ID has wrapped */
+        { 4106,   -33 },
+    };
+    uint64_t ring, data, mfindex = 0;
+    XHCITest x;
+
+    if (!xhci_test_supported("usb-audio")) {
+        return;
+    }
+
+    xhci_test_start(&x, "-audiodev none,id=snd0 "
+                        "-device usb-audio,audiodev=snd0");
+    ring = xhci_configure_ep(&x, 2, EP_TYPE_ISOCH_OUT, 3, 64);
+    data = xhci_alloc_page(&x);
+
+    for (int i = 0; i < ARRAY_SIZE(tests); i++) {
+        uint64_t now = tests[i].now * 8;
+        uint32_t status, control;
+
+        qtest_clock_step(x.qts, (now - mfindex) * XHCI_MICROFRAME_NS);
+        mfindex = now;
+        g_assert_cmpuint(xhci_readl(&x, x.runtime), ==, now & 0x3fff);
+
+        xhci_write_trb(&x, ring + 16 * i, data, 64,
+                       TRB_TYPE(TR_ISOCH) | TRB_TR_IOC | TRB_C |
+                       TRB_TR_FRAMEID(tests[i].now + tests[i].ahead));
+        xhci_writel(&x, x.doorbell + 4 * x.slot, 2);
+
+        if (tests[i].ahead > 0) {
+            uint64_t wait = tests[i].ahead * 8;
+
+            qtest_clock_step(x.qts, wait * XHCI_MICROFRAME_NS - 1);
+            g_assert_false(xhci_next_event(&x, NULL, NULL));
+            qtest_clock_step(x.qts, 1);
+            mfindex += wait;
+        }
+
+        /* As above usb-audio stalls the TD, what matters is when. */
+        g_assert_true(xhci_next_event(&x, &status, &control));
+        g_assert_cmpuint(TRB_GET_TYPE(control), ==, ER_TRANSFER);
+        g_assert_cmpuint(TRB_GET_CCODE(status), ==, CC_STALL_ERROR);
+        while (xhci_next_event(&x, NULL, NULL)) {
+            /* drop the ring underrun event */
+        }
+    }
+
+    xhci_test_end(&x);
+}
+
+/*
+ * The controller handles a limited number of TDs in one go. With more late TDs
+ * than that it has to carry on without another doorbell, but not after the
+ * endpoint has been stopped. The bulk endpoint of usb-serial takes the data
+ * without further setup, so tell the controller that it is isoch.
+ */
+static void test_xhci_isoch_late_backlog(void)
+{
+    const unsigned int epid = 4, count = 300, link = 0x1000 / 16 - 1;
+    uint64_t data;
+    XHCITest x;
+
+    if (!xhci_test_supported("usb-serial")) {
+        return;
+    }
+
+    xhci_test_start(&x, "-chardev null,id=chr0 "
+                        "-device usb-serial,chardev=chr0,always-plugged=on");
+    data = xhci_alloc_page(&x);
+    qtest_clock_step(x.qts, 1000 * 8 * XHCI_MICROFRAME_NS);
+
+    for (int stop = 0; stop < 2; stop++) {
+        uint64_t ring = xhci_configure_ep(&x, epid, EP_TYPE_ISOCH_OUT, 3, 64);
+        uint64_t next = xhci_alloc_page(&x);
+        uint32_t status, control;
+
+        for (int i = 0; i < count; i++) {
+            xhci_write_trb(&x, i < link ? ring + 16 * i
+                                        : next + 16 * (i - link),
+                           data, 64, TRB_TYPE(TR_ISOCH) | TRB_C |
+                           (i == count - 1 ? TRB_TR_IOC : 0) |
+                           TRB_TR_FRAMEID(1000 - count + i));
+        }
+        xhci_write_trb(&x, ring + 16 * link, next, 0,
+                       TRB_TYPE(TR_LINK) | TRB_C);
+
+        xhci_writel(&x, x.doorbell + 4 * x.slot, epid);
+        g_assert_false(xhci_next_event(&x, NULL, NULL));
+        if (stop) {
+            xhci_command(&x, 0, TRB_TYPE(CR_STOP_ENDPOINT) |
+                                (x.slot << 24) | (epid << 16));
+            qtest_clock_step(x.qts, 8 * XHCI_MICROFRAME_NS);
+            g_assert_false(xhci_next_event(&x, NULL, NULL));
+            xhci_writel(&x, x.doorbell + 4 * x.slot, epid);
+        } else {
+            qtest_clock_step(x.qts, XHCI_MICROFRAME_NS);
+        }
+
+        g_assert_true(xhci_next_event(&x, &status, &control));
+        g_assert_cmpuint(TRB_GET_TYPE(control), ==, ER_TRANSFER);
+        g_assert_cmpuint(TRB_GET_CCODE(status), ==, CC_SUCCESS);
+        while (xhci_next_event(&x, NULL, NULL)) {
+            /* drop the ring underrun event */
+        }
+    }
+
+    xhci_test_end(&x);
+}
+
 static void test_xhci_intr_mfindex_32bit(void)
 {
     const unsigned int interval = 6;
@@ -546,6 +680,10 @@ int main(int argc, char **argv)
                    test_xhci_address_device_dcbaa_read_error);
     qtest_add_func("/xhci/pci/isoch/mfindex-32bit",
                    test_xhci_isoch_mfindex_32bit);
+    qtest_add_func("/xhci/pci/isoch/frame-id",
+                   test_xhci_isoch_frame_id);
+    qtest_add_func("/xhci/pci/isoch/late-backlog",
+                   test_xhci_isoch_late_backlog);
     qtest_add_func("/xhci/pci/intr/mfindex-32bit",
                    test_xhci_intr_mfindex_32bit);
     qtest_add_func("/xhci/pci/isoch/ep-type-mismatch",
