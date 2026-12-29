@@ -2170,7 +2170,8 @@ void acpi_build(AcpiBuildTables *tables, MachineState *machine)
 
     if (x86ms->acpi_waet) {
         acpi_add_table(table_offsets, tables_blob);
-        build_waet(tables_blob, tables->linker, x86ms->oem_id, x86ms->oem_table_id);
+        build_waet(tables_blob, tables->linker,
+                   x86ms->oem_id, x86ms->oem_table_id);
     }
 
     if (pcms->wdat_enabled == true) {

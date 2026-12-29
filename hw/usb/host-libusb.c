@@ -325,7 +325,8 @@ static void usb_host_input_observer_init(USBHostDevice *s)
         return;
     }
 
-    s->input_report_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    s->input_report_fd = socket(AF_UNIX,
+                                SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (s->input_report_fd < 0) {
         warn_report("usb-host input observer failed to create socket: %s",
                     strerror(errno));
@@ -362,7 +363,6 @@ static void usb_host_input_observer_init(USBHostDevice *s)
                 s->input_report_socket, s->input_report_endpoint);
 }
 
-
 static void usb_host_input_observer_close(USBHostDevice *s)
 {
     if (s->input_report_fd < 0) {
@@ -383,7 +383,6 @@ static void usb_host_input_observer_close(USBHostDevice *s)
                 s->input_report_sequence - s->input_report_dropped,
                 s->input_report_dropped);
 }
-
 
 static void usb_host_input_observer_emit(USBHostDevice *s, USBPacket *p,
                                          const uint8_t *data, size_t length)
@@ -443,6 +442,7 @@ static void usb_host_input_control_primary_timeout(void *opaque);
 static void usb_host_input_control_init(USBHostDevice *s)
 {
     struct sockaddr_un addr = { 0 };
+    uint32_t x_span, y_span;
     size_t path_len;
 
     if (!s->input_control_socket || !s->input_control_socket[0]) {
@@ -473,11 +473,13 @@ static void usb_host_input_control_init(USBHostDevice *s)
         return;
     }
     if (s->input_control_delta_bits == 12) {
-        /* Packed 12-bit signed layout (high-rate dongles): X spans bytes
+        /*
+         * Packed 12-bit signed layout (high-rate dongles): X spans bytes
          * [x, x+1] (low 8 bits plus the low nibble of x+1, sign at bit 11),
          * Y spans [x+1, x+2] (high nibble of x+1 plus the full x+2 byte,
          * sign at bit 11 of Y). The middle byte is shared, so Y must start
-         * exactly one byte after X. */
+         * exactly one byte after X.
+         */
         if (s->input_control_y_offset != s->input_control_x_offset + 1 ||
             s->input_control_x_offset + 3 >
                 s->input_control_report_length) {
@@ -504,10 +506,10 @@ static void usb_host_input_control_init(USBHostDevice *s)
                     s->input_control_y_offset);
         return;
     }
-    uint32_t x_span = (s->input_control_delta_bits == 12) ? 3 :
-                      (s->input_control_delta_bits / 8);
-    uint32_t y_span = (s->input_control_delta_bits == 12) ? 2 :
-                      (s->input_control_delta_bits / 8);
+    x_span = (s->input_control_delta_bits == 12) ? 3 :
+             (s->input_control_delta_bits / 8);
+    y_span = (s->input_control_delta_bits == 12) ? 2 :
+             (s->input_control_delta_bits / 8);
     if (s->input_control_wheel_offset !=
             USB_HOST_INPUT_CONTROL_DISABLED_OFFSET &&
         (s->input_control_wheel_offset >=
@@ -532,7 +534,7 @@ static void usb_host_input_control_init(USBHostDevice *s)
          s->input_control_buttons_offset <
              s->input_control_y_offset + y_span)) {
         warn_report("usb-host input control button layout is invalid: "
-                    "offset=%u mask=%#x",
+                    "offset=%u mask=0x%x",
                     s->input_control_buttons_offset,
                     s->input_control_primary_mask);
         return;
@@ -577,7 +579,7 @@ static void usb_host_input_control_init(USBHostDevice *s)
     qemu_set_fd_handler(s->input_control_fd,
                         usb_host_input_control_ready, NULL, s);
     info_report("usb-host input control enabled: endpoint=0x%02x "
-                "length=%u offsets=%u/%u wheel=%u buttons=%u/%#x "
+                "length=%u offsets=%u/%u wheel=%u buttons=%u/0x%x "
                 "max-step=%u socket=%s",
                 s->input_control_endpoint,
                 s->input_control_report_length,
