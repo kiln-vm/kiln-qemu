@@ -1,7 +1,15 @@
-From f3f2570d2432084377d5c4158a143ce24ece37a6 Mon Sep 17 00:00:00 2001
+From 5c8ec083e6ed8d1191d63dcb2bf6f3520bc07907 Mon Sep 17 00:00:00 2001
 From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
-Date: Tue, 29 Dec 2026 00:47:20 -0500
-Subject: [PATCH] amd-iommu: add x-slot-alias to assign a multi-function device
+Date: Tue, 29 Dec 2026 05:42:10 -0500
+Subject: [PATCH] x86/amd: add x-slot-alias to amd-iommu and x-svm-asids to
+ -cpu
+
+Consolidates the former patches 0006 (amd-iommu, 090bd633c) and 0007
+(target/i386, c90a1af44). Both are for guests that run virtual machines
+themselves. Without the options, tables, CPUID and behaviour stay as
+upstream.
+
+amd-iommu: x-slot-alias assigns a multi-function device
 
 VFIO attaches a host IOMMU group to a single address space, while the
 emulated AMD IOMMU gives every PCI function its own. A card whose
@@ -13,17 +21,28 @@ address spaces".
   requester ID of function 0, for DMA and for interrupts
 - IVRS lists them as aliases of function 0, also functions that are
   plugged in later
-- Without the option, the table and the behaviour stay as upstream
 - qtest: DMA, interrupts and IVRS with the option off and on, also for
   devices behind a conventional bridge
+
+target/i386: x-svm-asids sets the number of SVM ASIDs
+
+CPUID[0x8000000A].EBX tells a hypervisor in the guest how many address
+space IDs SVM has. Upstream hard-codes 16.
+
+- x-svm-asids=N on -cpu sets it; the default stays 16
+- Values below 2 are rejected, because ASID 0 belongs to the hypervisor
+- qtest: the default and a value from the command line
 ---
- hw/i386/acpi-build.c         |  41 +++++-
- hw/i386/amd_iommu-stub.c     |   5 +
- hw/i386/amd_iommu.c          |  40 ++++++
- hw/i386/amd_iommu.h          |   4 +
- qemu-options.hx              |   8 ++
- tests/qtest/amd-iommu-test.c | 249 +++++++++++++++++++++++++++++++++++
- 6 files changed, 342 insertions(+), 5 deletions(-)
+ hw/i386/acpi-build.c                |  41 ++++-
+ hw/i386/amd_iommu-stub.c            |   5 +
+ hw/i386/amd_iommu.c                 |  40 +++++
+ hw/i386/amd_iommu.h                 |   4 +
+ qemu-options.hx                     |   8 +
+ target/i386/cpu.c                   |  10 +-
+ target/i386/cpu.h                   |   3 +
+ tests/qtest/amd-iommu-test.c        | 249 ++++++++++++++++++++++++++++
+ tests/qtest/test-x86-cpuid-compat.c |   9 +
+ 9 files changed, 363 insertions(+), 6 deletions(-)
 
 diff --git a/hw/i386/acpi-build.c b/hw/i386/acpi-build.c
 index 524ef23bf..69ec4745c 100644
@@ -216,6 +235,55 @@ index 12959bf9a..cf3c14a47 100644
  ERST
  
  DEF("name", HAS_ARG, QEMU_OPTION_name,
+diff --git a/target/i386/cpu.c b/target/i386/cpu.c
+index 2adc8c1b6..e0856945b 100644
+--- a/target/i386/cpu.c
++++ b/target/i386/cpu.c
+@@ -9236,7 +9236,7 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
+     case 0x8000000A:
+         if (env->features[FEAT_8000_0001_ECX] & CPUID_EXT3_SVM) {
+             *eax = 0x00000001; /* SVM Revision */
+-            *ebx = 0x00000010; /* nr of ASIDs */
++            *ebx = cpu->svm_asids; /* nr of ASIDs */
+             *ecx = 0;
+             *edx = env->features[FEAT_SVM]; /* optional features */
+         } else {
+@@ -10090,6 +10090,13 @@ static void x86_cpu_realizefn(DeviceState *dev, Error **errp)
+         return;
+     }
+ 
++    /* ASID 0 is reserved for the hypervisor itself */
++    if (cpu->svm_asids < 2) {
++        error_setg(errp, "x-svm-asids should be at least 2 (but is %u)",
++                   cpu->svm_asids);
++        return;
++    }
++
+     /*
+      * Process Hyper-V enlightenments.
+      * Note: this currently has to happen before the expansion of CPU features.
+@@ -10811,6 +10818,7 @@ static const Property x86_cpu_properties[] = {
+     DEFINE_PROP_BOOL("x-vendor-cpuid-only", X86CPU, vendor_cpuid_only, true),
+     DEFINE_PROP_BOOL("x-vendor-cpuid-only-v2", X86CPU, vendor_cpuid_only_v2, true),
+     DEFINE_PROP_BOOL("x-amd-topoext-features-only", X86CPU, amd_topoext_features_only, true),
++    DEFINE_PROP_UINT32("x-svm-asids", X86CPU, svm_asids, 16),
+     DEFINE_PROP_BOOL("lmce", X86CPU, enable_lmce, false),
+     DEFINE_PROP_BOOL("l3-cache", X86CPU, enable_l3_cache, true),
+     DEFINE_PROP_BOOL("kvm-pv-enforce-cpuid", X86CPU, kvm_pv_enforce_cpuid,
+diff --git a/target/i386/cpu.h b/target/i386/cpu.h
+index 04ab0c84a..c9f71c786 100644
+--- a/target/i386/cpu.h
++++ b/target/i386/cpu.h
+@@ -2487,6 +2487,9 @@ struct ArchCPU {
+      */
+     bool pdcm_on_even_without_pmu;
+ 
++    /* Number of ASIDs that a nested hypervisor sees, CPUID[0x8000000A].EBX */
++    uint32_t svm_asids;
++
+     /* Number of physical address bits supported */
+     uint32_t phys_bits;
+ 
 diff --git a/tests/qtest/amd-iommu-test.c b/tests/qtest/amd-iommu-test.c
 index fb2851158..373a4e722 100644
 --- a/tests/qtest/amd-iommu-test.c
@@ -492,6 +560,26 @@ index fb2851158..373a4e722 100644
 +                        test_slot_alias);
      return g_test_run();
  }
+diff --git a/tests/qtest/test-x86-cpuid-compat.c b/tests/qtest/test-x86-cpuid-compat.c
+index 17c096582..36d57afc1 100644
+--- a/tests/qtest/test-x86-cpuid-compat.c
++++ b/tests/qtest/test-x86-cpuid-compat.c
+@@ -357,6 +357,15 @@ static const CpuidTestArgs cpuid_tests[] = {
+         "486", "xlevel2=0xC0000002,xstore=on",
+         NULL, "xlevel2", 0xC0000002,
+     },
++    /* CPUID[0x8000000A].EBX: */
++    {
++        "x86/cpuid/svm-asids/default",
++        "phenom", NULL, NULL, "x-svm-asids", 16,
++    },
++    {
++        "x86/cpuid/svm-asids/set",
++        "phenom", "x-svm-asids=32768", NULL, "x-svm-asids", 32768,
++    },
+ };
+ 
+ /*
 -- 
 2.56.1
 

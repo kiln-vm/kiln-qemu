@@ -30,7 +30,7 @@
 
 数值超出范围时 QEMU 报错，不会启动。同一个 `type` 写多次时，后写的项覆盖先写的同名项。
 
-## 2. ACPI 扩展（补丁 0003）
+## 2. ACPI 扩展（补丁 0002）
 
 均挂载在 `-machine q35,...` 上：
 
@@ -38,7 +38,7 @@
 - **`x-fwcfg-acpi=on|off`**：控制是否在 DSDT 中暴露 `QEMU0002`（fw_cfg）节点（默认 `on`）。
 - **`x-acpi-waet=on|off`**：控制是否生成 Windows 虚拟化优化表 `WAET`（默认 `on`）。
 
-## 3. PCI / PCIe 桥 / Q35 / HDA 扩展（补丁 0004）
+## 3. PCI / PCIe 桥 / Q35 / HDA 扩展（补丁 0002）
 
 - **机器级默认子厂商（`-machine q35,...`）**：
   - `x-pci-subvendor-id=0xXXXX` / `x-pci-subdevice-id=0xXXXX`：覆盖 Q35 内置 PCI 设备默认的 `0x1AF4:0x1100`；同时自动覆盖尚未显式指定 `x-id-subvendor` 的 Type 1 PCIe 桥默认 `0x1B36` / `0x1AF4` SSVID。
@@ -53,7 +53,7 @@
   - `x-id-subvendor` / `x-id-subdevice`：子系统 ID（参数 `0x01` 与 `GET_SUBSYSTEM_ID`）的高 16 位 / 低 16 位。
   - 不写时与上游相同，例如默认 `mixer=on` 的 `hda-duplex` 两个 ID 都是 `0x1af40022`。
 
-## 4. USB 透传输入观测与控制桥接（补丁 0005，仅 Linux）
+## 4. USB 透传输入观测与控制桥接（补丁 0003，仅 Linux）
 
 均挂载在 `-device usb-host,...` 上，未设置套接字路径时默认完全关闭。帧格式、连接规则和示例见 [INPUT-SOCKETS.md](INPUT-SOCKETS.md)。
 
@@ -72,15 +72,15 @@
 - **QOM 运行态统计属性**：启动后只读，用 QMP `qom-get` 读取；启动参数里不要写。各项含义见 [INPUT-SOCKETS.md 第 6 节](INPUT-SOCKETS.md#6-排查)。
   - `input-control-pending-x`、`input-control-pending-y`、`input-control-last-sequence`、`input-control-received`、`input-control-applied`、`input-control-rejected`、`input-control-expired`、`input-control-synthetic`、`input-control-wake-failures`。
 
-## 5. AMD 虚拟化（补丁 0006、0007）
+## 5. AMD 虚拟化（补丁 0004）
 
-- **`-device amd-iommu,...,x-slot-alias=on|off`**（补丁 0006，默认 `off`）
+- **`-device amd-iommu,...,x-slot-alias=on|off`**（默认 `off`）
   - `on` 时，直接接在 PCIe 根端口或交换机端口下面的插槽里，功能 1–7 都使用功能 0 的请求者 ID，读写内存和发中断都一样；`IVRS` 表把它们登记为功能 0 的别名，之后插入的功能也包括在内。
   - 用途：一张卡的几个功能在宿主机上同属一个 IOMMU 组时（例如显卡的画面和声音），可以和 `amd-iommu` 一起直通。`off` 时 QEMU 报 `group N used in multiple address spaces`，不启动。
   - 不改变根总线 `pcie.0` 上的设备；传统 PCI 桥后面的设备仍跟随桥的 ID。不同插槽的设备在宿主机上同属一个组时，仍然不能一起直通。
   - 配套要求（都是上游的规定）：直通设备需要 `dma-remap=on`；`amd-iommu` 必须写在直通设备前面。
   - 用 KVM 时，上游默认不开中断重映射（`amd-iommu` 的 `intremap`），客户机只能用它转换内存地址；需要时加上 `-machine kernel-irqchip=split`。
-- **`-cpu ...,x-svm-asids=<2..4294967295>`**（补丁 0007，默认 `16`）
+- **`-cpu ...,x-svm-asids=<2..4294967295>`**（默认 `16`）
   - 设置 CPUID `0x8000000A` 的 `EBX`：AMD-V 的 ASID 数量。CPU 带 SVM 时才有这一项。小于 `2` 时报错，因为 0 号留给虚拟机监控程序自己。
   - 宿主机处理器自己的数量可以这样查（需要 C 编译器）：
 

@@ -3,14 +3,14 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/banner-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/banner-light.svg">
-  <img alt="kiln-qemu — QEMU 11.1.4 plus seven reviewable subsystem patches" src="docs/kiln-qemu/images/banner-light.svg" width="100%">
+  <img alt="kiln-qemu — QEMU 11.1.4 plus four reviewable patches, one per category" src="docs/kiln-qemu/images/banner-light.svg" width="100%">
 </picture>
 
 <p>
   <a href="https://github.com/kiln-vm/kiln-qemu/releases"><img alt="Release" src="https://img.shields.io/github/v/release/kiln-vm/kiln-qemu?style=flat-square&color=1d4ed8"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square"></a>
   <img alt="Upstream" src="https://img.shields.io/badge/upstream-QEMU%2011.1.4-555?style=flat-square">
-  <img alt="Patches" src="https://img.shields.io/badge/patches-7-1d4ed8?style=flat-square">
+  <img alt="Patches" src="https://img.shields.io/badge/patches-4-1d4ed8?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux%20x86__64%20%C2%B7%20KVM-555?style=flat-square">
 </p>
 
@@ -28,8 +28,9 @@
 
 </div>
 
-**kiln-qemu** is upstream QEMU 11.1.4 with seven small patches, each about one thing, in four
-categories, kept as reviewable `git format-patch` files in [`patches/`](patches/). It is the QEMU that
+**kiln-qemu** is upstream QEMU 11.1.4 with four patches, one per category: USB fixes, hardware
+identity, USB input and AMD virtualization. They are kept as reviewable `git format-patch` files in
+[`patches/`](patches/). It is the QEMU that
 [Kiln](https://github.com/kiln-vm/kiln) launches and that
 [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) writes options for:
 SMBIOS chassis and memory fields, ACPI header and table switches, PCI ID overrides, a USB
@@ -43,44 +44,44 @@ for Kiln, this repository replaces a pile of local edits with one tagged tree an
 > firmware, add [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) for a coherent OEM hardware
 > identity, and check the result inside Windows with [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check). Each
 > part also works on its own with stock QEMU and OVMF, but only together does one identity reach
-> SMBIOS, ACPI, PCI and the firmware: kiln-qemu patches 0002–0004 add the QEMU options
+> SMBIOS, ACPI, PCI and the firmware: kiln-qemu patch 0002 adds the QEMU options
 > kiln-hardware-profile writes, and kiln-ovmf applies the identity to the tables the firmware
 > builds itself.
 
 ## Overview
 
-The tree is upstream QEMU v11.1.4 (tag `upstream-v11.1.4`) with the seven patches applied and the
-Kiln documentation added. Everything that patches 0002–0007 add has its own option and stays as
+The tree is upstream QEMU v11.1.4 (tag `upstream-v11.1.4`) with the four patches applied and the
+Kiln documentation added. Everything that patches 0002–0004 add has its own option and stays as
 upstream until you set it. Only 0001 has no option and is always active: it fixes the handling of
 USB `SET_CONFIGURATION`.
 
 | | |
 | :--- | :--- |
-| Version | `v1.2.0` (2026-12-29), binary reports `QEMU emulator version 11.1.4 (v1.2.0)` |
+| Version | `v1.2.1` (2026-12-29), binary reports `QEMU emulator version 11.1.4 (v1.2.1)` |
 | Upstream base | QEMU `v11.1.4`, tag `upstream-v11.1.4` (commit `6d7abfe5d`) |
-| Patch series | 7 patches, 22 files, +1835 / −30 lines against the upstream tag |
+| Patch series | 4 patches, 22 files, +1835 / −30 lines against the upstream tag |
 | Build | `x86_64-softmmu` only, KVM, installed to `/opt/kiln-qemu` |
 | Language | C |
-| Platform | Linux x86_64 host; patch 0005 is Linux only |
+| Platform | Linux x86_64 host; patch 0003 is Linux only |
 | Licence | GPL-2.0, as upstream QEMU ([LICENSE](LICENSE)) |
 | Related | [kiln](https://github.com/kiln-vm/kiln) · [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) · [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) · [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) |
 
 | Patch | Category | Subsystem | Files | Adds | Since |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| [0001](patches/0001-usb-host-return-STALL-on-invalid-SET_CONFIGURATION-p.patch) | Fix | USB passthrough | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` fix (no option) | v1.0.0, reworked v1.1.1 |
-| [0002](patches/0002-smbios-add-chassis-type-type-3-and-form_factor-mem_t.patch) | Hardware identity | SMBIOS | `smbios.c`, `smbios.h`, `fw_cfg.c`, `qemu-options.hx` | `chassis-type`, `processor-*`, `error-correction`, `form_factor`, `mem_type`, … | v1.0.0, extended v1.1.4 |
-| [0003](patches/0003-acpi-x86-add-x-oem-creator-id-x-fwcfg-acpi-and-x-acp.patch) | Hardware identity | ACPI | `aml-build.c`, `acpi-build.c`, `x86.c` | `x-oem-creator-id`, `x-fwcfg-acpi`, `x-acpi-waet` | v1.0.0 |
-| [0004](patches/0004-pci-x86-hda-add-x-id-overrides-bridge-SSVID-support-.patch) | Hardware identity | PCI / HDA | `pci.c`, `x86.c`, `nvme/ctrl.c`, `hda-codec.c` | `x-id-*`, `x-pci-subvendor-id`, `x-pci-subdevice-id` | v1.0.0, extended v1.1.4 |
-| [0005](patches/0005-usb-host-add-input-report-observer-and-input-control.patch) | USB input | USB passthrough | `hw/usb/host-libusb.c` | `input-report-*`, `input-control-*` | v1.1.0, fixed v1.1.2 |
-| [0006](patches/0006-amd-iommu-add-x-slot-alias-to-assign-a-multi-functio.patch) | AMD virtualization | AMD IOMMU | `amd_iommu.c`, `acpi-build.c`, `qemu-options.hx`, `amd-iommu-test.c` | `x-slot-alias` | v1.2.0 |
-| [0007](patches/0007-target-i386-add-x-svm-asids-for-the-number-of-SVM-AS.patch) | AMD virtualization | x86 CPU | `target/i386/cpu.c`, `test-x86-cpuid-compat.c` | `x-svm-asids` | v1.2.0 |
+| [0001](patches/0001-usb-host-return-STALL-on-invalid-SET_CONFIGURATION-p.patch) | USB fixes | USB passthrough | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` fix (no option) | v1.0.0, reworked v1.1.1 |
+| [0002](patches/0002-hw-add-options-for-SMBIOS-ACPI-PCI-and-HDA-identity.patch) | Hardware identity | SMBIOS | `smbios.c`, `smbios.h`, `fw_cfg.c`, `qemu-options.hx` | `chassis-type`, `processor-*`, `error-correction`, `form_factor`, `mem_type`, … | v1.0.0, extended v1.1.4 |
+| | | ACPI | `aml-build.c`, `acpi-build.c`, `x86.c` | `x-oem-creator-id`, `x-fwcfg-acpi`, `x-acpi-waet` | v1.0.0 |
+| | | PCI / HDA | `pci.c`, `x86.c`, `nvme/ctrl.c`, `hda-codec.c` | `x-id-*`, `x-pci-subvendor-id`, `x-pci-subdevice-id` | v1.0.0, extended v1.1.4 |
+| [0003](patches/0003-usb-host-add-input-report-observer-and-input-control.patch) | USB input | USB passthrough | `hw/usb/host-libusb.c` | `input-report-*`, `input-control-*` | v1.1.0, fixed v1.1.2 |
+| [0004](patches/0004-x86-amd-add-x-slot-alias-to-amd-iommu-and-x-svm-asid.patch) | AMD virtualization | AMD IOMMU | `amd_iommu.c`, `acpi-build.c`, `qemu-options.hx`, `amd-iommu-test.c` | `x-slot-alias` | v1.2.0 |
+| | | x86 CPU | `target/i386/cpu.c`, `test-x86-cpuid-compat.c` | `x-svm-asids` | v1.2.0 |
 
 What belongs in each category, and where something new goes: [Patch categories](#patch-categories).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/patch-matrix-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/patch-matrix-light.svg">
-  <img alt="Patch matrix: subsystems touched and options added by patches 0001 to 0007" src="docs/kiln-qemu/images/patch-matrix-light.svg" width="100%">
+  <img alt="Patch matrix: subsystems touched and options added by patches 0001 to 0004" src="docs/kiln-qemu/images/patch-matrix-light.svg" width="100%">
 </picture>
 
 ## Features
@@ -136,7 +137,7 @@ This patch has no option; it applies to every `usb-host` device.
 - **`total_width`, `data_width`, `type_detail`** (also on `type=17`) set the widths and the type
   detail on their own, for example `total_width=72` for a module with ECC.
 
-### ACPI: table header and optional tables (0003)
+### ACPI: table header and optional tables (0002)
 
 These are properties of the x86 machine, so they go on `-machine q35,...`.
 
@@ -148,12 +149,12 @@ These are properties of the x86 machine, so they go on `-machine q35,...`.
 - **`x-acpi-waet=on|off`**: `off` does not build the Windows ACPI Emulated Devices Table (`WAET`).
   Default `on`.
 
-### PCI identity (0004)
+### PCI identity (0002)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/pci-ids-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/pci-ids-light.svg">
-  <img alt="Patch 0004: sources of PCI vendor, device and subsystem IDs" src="docs/kiln-qemu/images/pci-ids-light.svg" width="100%">
+  <img alt="Patch 0002: sources of PCI vendor, device and subsystem IDs" src="docs/kiln-qemu/images/pci-ids-light.svg" width="100%">
 </picture>
 
 - **Per-device IDs on every PCI device.** `x-id-vendor`, `x-id-device`, `x-id-subvendor` and
@@ -173,12 +174,12 @@ These are properties of the x86 machine, so they go on `-machine q35,...`.
   vendor and device halves of the codec ID and of the subsystem ID. Unset, they stay as upstream:
   `hda-duplex` with the default `mixer=on` reports `0x1af40022` for both.
 
-### USB passthrough: input report observer and control bridge (0005)
+### USB passthrough: input report observer and control bridge (0003)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/input-bridge-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/input-bridge-light.svg">
-  <img alt="Patch 0005: data flow of the input report observer and the input control bridge" src="docs/kiln-qemu/images/input-bridge-light.svg" width="100%">
+  <img alt="Patch 0003: data flow of the input report observer and the input control bridge" src="docs/kiln-qemu/images/input-bridge-light.svg" width="100%">
 </picture>
 
 Both parts are `usb-host` properties, built only on Linux, and off until a socket path is set.
@@ -217,15 +218,15 @@ Without a path no socket is created and reports reach the guest unchanged.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/report-layouts-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/report-layouts-light.svg">
-  <img alt="Patch 0005: default 16-bit and packed 12-bit report layouts" src="docs/kiln-qemu/images/report-layouts-light.svg" width="100%">
+  <img alt="Patch 0003: default 16-bit and packed 12-bit report layouts" src="docs/kiln-qemu/images/report-layouts-light.svg" width="100%">
 </picture>
 
-### AMD IOMMU together with a passed-through graphics card (0006)
+### AMD IOMMU together with a passed-through graphics card (0004)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/slot-alias-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/slot-alias-light.svg">
-  <img alt="Patch 0006: how the two functions of one card use address spaces with x-slot-alias off and on" src="docs/kiln-qemu/images/slot-alias-light.svg" width="100%">
+  <img alt="Patch 0004: how the two functions of one card use address spaces with x-slot-alias off and on" src="docs/kiln-qemu/images/slot-alias-light.svg" width="100%">
 </picture>
 
 - **What it solves.** A graphics card is usually one card with two functions, graphics (function 0)
@@ -243,7 +244,7 @@ Without a path no socket is created and reports reach the guest unchanged.
 - **Default `off`**: the `IVRS` table and the behaviour are those of upstream. Passed-through devices
   also need upstream's `dma-remap=on`, and `amd-iommu` has to come before them.
 
-### Number of AMD-V address space IDs (0007)
+### Number of AMD-V address space IDs (0004)
 
 - **`-cpu ...,x-svm-asids=<n>`** sets the number of address space IDs (ASIDs) that the guest reads in
   `EBX` of CPUID `0x8000000A`: how many virtual machines AMD-V can tell apart. Upstream hard-codes
@@ -258,21 +259,21 @@ Without a path no socket is created and reports reach the guest unchanged.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/architecture-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/architecture-light.svg">
-  <img alt="kiln-qemu architecture: upstream tag, seven patches in four categories, one binary, its consumers" src="docs/kiln-qemu/images/architecture-light.svg" width="100%">
+  <img alt="kiln-qemu architecture: upstream tag, four patches, one per category, one binary, its consumers" src="docs/kiln-qemu/images/architecture-light.svg" width="100%">
 </picture>
 
 - **Source.** `upstream-v11.1.4` is a single import commit of QEMU 11.1.4. Each patch in
-  `patches/` is one subsystem change on top of it; `git am` of all seven onto the tag gives the
+  `patches/` is one category of changes on top of it; `git am` of all four onto the tag gives the
   same code as the `main` branch (see [Development](#development)).
-- **Patches.** Two touch USB passthrough (`hw/usb/host-libusb.c`), one a fix and one the input
-  bridge; three touch hardware identity: SMBIOS, ACPI and PCI IDs (`pci.c`, the x86 machine, NVMe
-  and the HDA codec); two touch AMD virtualization: the emulated IOMMU and the CPU.
+- **Patches.** One per category: 0001, USB fixes, and 0003, USB input, touch USB passthrough
+  (`hw/usb/host-libusb.c`); 0002 touches hardware identity: SMBIOS, ACPI and PCI IDs (`pci.c`, the
+  x86 machine, NVMe and the HDA codec); 0004 touches AMD virtualization: the emulated IOMMU and the CPU.
 - **Build.** One `qemu-system-x86_64` for `x86_64-softmmu` with KVM, installed under
   `/opt/kiln-qemu/bin/`, with `share/qemu` pointing to the distribution's `/usr/share/qemu`.
 - **Consumers.** Kiln launches the binary set in `[qemu] binary` (per VM, else `host.toml`, else
-  `kilnd --qemu`). kiln-hardware-profile with `engine = "kiln-qemu"` writes the 0002–0004 options
-  into the launch plan, and those of 0006 and 0007 when its `virtualization` section asks for them;
-  with `engine = "stock"` it writes only upstream options. The 0005 sockets
+  `kilnd --qemu`). kiln-hardware-profile with `engine = "kiln-qemu"` writes the 0002 options
+  into the launch plan, and those of 0004 when its `virtualization` section asks for them;
+  with `engine = "stock"` it writes only upstream options. The 0003 sockets
   are for local programs of your own; nothing in the Kiln repositories uses them.
 
 ## How it works
@@ -296,7 +297,7 @@ flowchart LR
   <img alt="Patch 0001: USB replug sequence before and after v1.1.1" src="docs/kiln-qemu/images/usb-replug-light.svg" width="100%">
 </picture>
 
-### A control command in the input bridge (0005)
+### A control command in the input bridge (0003)
 
 ```mermaid
 flowchart LR
@@ -313,7 +314,7 @@ flowchart LR
 
 ## In action
 
-The output below comes from the v1.2.0 binary and the `kiln` CLI; no guest was started.
+The output below comes from the v1.2.1 binary and the `kiln` CLI; no guest was started.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-version-dark.svg">
@@ -330,13 +331,13 @@ The output below comes from the v1.2.0 binary and the `kiln` CLI; no guest was s
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-usb-host-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/term-usb-host-light.svg">
-  <img alt="Terminal: -device usb-host,help filtered to the input-* properties of patch 0005" src="docs/kiln-qemu/images/term-usb-host-light.svg">
+  <img alt="Terminal: -device usb-host,help filtered to the input-* properties of patch 0003" src="docs/kiln-qemu/images/term-usb-host-light.svg">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-virtualization-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/term-virtualization-light.svg">
-  <img alt="Terminal: -device amd-iommu,help and -device host-x86_64-cpu,help filtered to the properties of patches 0006 and 0007" src="docs/kiln-qemu/images/term-virtualization-light.svg">
+  <img alt="Terminal: -device amd-iommu,help and -device host-x86_64-cpu,help filtered to the properties of patch 0004" src="docs/kiln-qemu/images/term-virtualization-light.svg">
 </picture>
 
 ## Requirements
@@ -357,11 +358,11 @@ Each release carries `kiln-qemu-<version>-linux-x86_64.tar.gz` (a stripped `qemu
 built with the configure line below), the `.patch` files of that version and `SHA256SUMS.txt`.
 
 ```bash
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.0/kiln-qemu-v1.2.0-linux-x86_64.tar.gz
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.0/SHA256SUMS.txt
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.1/kiln-qemu-v1.2.1-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.1/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-mkdir kiln-qemu-v1.2.0 && tar -xzf kiln-qemu-v1.2.0-linux-x86_64.tar.gz -C kiln-qemu-v1.2.0
-sudo install -Dm755 "$(find kiln-qemu-v1.2.0 -type f -name qemu-system-x86_64)" \
+mkdir kiln-qemu-v1.2.1 && tar -xzf kiln-qemu-v1.2.1-linux-x86_64.tar.gz -C kiln-qemu-v1.2.1
+sudo install -Dm755 "$(find kiln-qemu-v1.2.1 -type f -name qemu-system-x86_64)" \
   /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
@@ -385,7 +386,7 @@ Configure, build and install (this is the configuration the release binaries use
 
 ```bash
 git clone https://github.com/kiln-vm/kiln-qemu.git && cd kiln-qemu
-git checkout v1.2.0
+git checkout v1.2.1
 mkdir -p build && cd build
 ../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
@@ -399,8 +400,8 @@ sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
-The version string comes from `git describe`, so a build of the `v1.2.0` tag reports
-`11.1.4 (v1.2.0)`. Release binaries are additionally stripped.
+The version string comes from `git describe`, so a build of the `v1.2.1` tag reports
+`11.1.4 (v1.2.1)`. Release binaries are additionally stripped.
 
 ### Patches only
 
@@ -429,8 +430,8 @@ kiln host qemu
 kiln host qemu /opt/kiln-qemu/bin/qemu-system-x86_64
 ```
 
-With kiln-hardware-profile, `engine = "kiln-qemu"` (its default) emits the 0002–0004 options; those of
-0006 and 0007 are written only when its `virtualization` section asks for them. See its
+With kiln-hardware-profile, `engine = "kiln-qemu"` (its default) emits the 0002 options; those of
+0004 are written only when its `virtualization` section asks for them. See its
 [README](https://github.com/kiln-vm/kiln-hardware-profile#readme).
 
 ### On a plain command line
@@ -438,7 +439,7 @@ With kiln-hardware-profile, `engine = "kiln-qemu"` (its default) emits the 0002�
 The options are ordinary QEMU options. Values below are examples:
 
 ```bash
-# 0003 / 0004: machine properties
+# 0002: machine properties
 -machine q35,accel=kvm,x-oem-creator-id=ABCD,x-fwcfg-acpi=off,x-acpi-waet=off,\
 x-pci-subvendor-id=0x1234,x-pci-subdevice-id=0x5678
 
@@ -448,22 +449,22 @@ x-pci-subvendor-id=0x1234,x-pci-subdevice-id=0x5678
 -smbios type=16,error-correction=3
 -smbios type=17,form_factor=13,mem_type=34
 
-# 0004: per-device IDs
+# 0002: per-device IDs
 -device pcie-root-port,id=rp1,chassis=1,x-id-subvendor=0x1234,x-id-subdevice=0x5678
 
-# 0005: observer and control bridge on a passed-through device with a packed 12-bit layout
+# 0003: observer and control bridge on a passed-through device with a packed 12-bit layout
 -device usb-host,vendorid=0x1234,productid=0x5678,\
 input-report-socket=/run/user/1000/usb-observer.sock,\
 input-control-socket=/run/user/1000/usb-control.sock,\
 input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 
-# 0006: AMD IOMMU, two functions of one card passed through; amd-iommu comes first
+# 0004: AMD IOMMU, two functions of one card passed through; amd-iommu comes first
 -device amd-iommu,dma-remap=on,x-slot-alias=on
 -device pcie-root-port,id=rp2,chassis=2
 -device vfio-pci,host=0000:01:00.0,bus=rp2,addr=0x0.0,multifunction=on
 -device vfio-pci,host=0000:01:00.1,bus=rp2,addr=0x0.1
 
-# 0007: number of AMD-V address space IDs
+# 0004: number of AMD-V address space IDs
 -cpu host,x-svm-asids=32768
 ```
 
@@ -492,7 +493,7 @@ The full parameter list, in Chinese, is [docs/kiln-qemu/PARAMETERS.md](docs/kiln
 | `-smbios type=17,total_width=`, `data_width=` | width in bits | unknown; `64` with `mem_type` |
 | `-smbios type=17,type_detail=` | type detail bits, e.g. `0x80` Synchronous | `0x02` Other; `0x80` with `mem_type` |
 
-### Machine (0003, 0004)
+### Machine (0002)
 
 | Property | Type | Default | Effect |
 | :--- | :--- | :--- | :--- |
@@ -502,7 +503,7 @@ The full parameter list, in Chinese, is [docs/kiln-qemu/PARAMETERS.md](docs/kiln
 | `x-pci-subvendor-id` | uint16 | `0x1AF4` | Default subsystem vendor ID; `0` keeps it |
 | `x-pci-subdevice-id` | uint16 | `0x1100` | Default subsystem ID; `0` keeps it |
 
-### PCI device (0004)
+### PCI device (0002)
 
 | Property | Type | Default | Writes |
 | :--- | :--- | :--- | :--- |
@@ -514,7 +515,7 @@ The full parameter list, in Chinese, is [docs/kiln-qemu/PARAMETERS.md](docs/kiln
 `hda-output`, `hda-duplex` and `hda-micro` have the same four options for the upper and lower 16 bits
 of the codec ID and the subsystem ID.
 
-### usb-host (0005, Linux)
+### usb-host (0003, Linux)
 
 | Property | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
@@ -535,14 +536,14 @@ Read-only once the device has started, read with `qom-get`; do not set them at s
 `input-control-pending-x`, `-pending-y`, `-last-sequence`, `-received`, `-applied`, `-rejected`,
 `-expired`, `-synthetic`, `-wake-failures`.
 
-### AMD virtualization (0006, 0007)
+### AMD virtualization (0004)
 
 | Option | Type | Default | Effect |
 | :--- | :--- | :--- | :--- |
 | `-device amd-iommu,x-slot-alias=` | bool | `off` | `on`: functions 1 to 7 of the slot below a PCIe port use the requester ID of function 0, also in the `IVRS` table |
 | `-cpu …,x-svm-asids=` | uint32, ≥ 2 | `16` | `EBX` of CPUID `0x8000000A`, the number of ASIDs; only on a CPU with SVM |
 
-### Wire formats (0005)
+### Wire formats (0003)
 
 Connection rules and example clients: [docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md)
 (in Chinese).
@@ -589,7 +590,7 @@ Control command, 32 bytes:
 | Repository | Role | Latest | Language |
 | :--- | :--- | :--- | :--- |
 | [kiln](https://github.com/kiln-vm/kiln) | Orchestrator: `kilnd` daemon + `kiln` CLI | v0.9.3 | Rust |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + patches by subsystem | v1.2.0 | C |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + patches by category | v1.2.1 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | Dynamic OEM UEFI firmware (edk2-stable202611) | v1.1.1 | EDK II / Python |
 | [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.4.0 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows guest identity & consistency inspector | v1.2.0 | Go |
@@ -599,7 +600,7 @@ Control command, 32 bytes:
 - [docs/kiln-qemu/PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md): every added option (in Chinese).
 - [docs/kiln-qemu/INPUT-SOCKETS.md](docs/kiln-qemu/INPUT-SOCKETS.md): how to connect to the input observer and control sockets (in Chinese).
 - [docs/kiln-qemu/CHANGELOG.md](docs/kiln-qemu/CHANGELOG.md): what changed in each version (in Chinese).
-- [patches/](patches/): the seven patches with their commit messages.
+- [patches/](patches/): the four patches with their commit messages.
 - [README.rst](README.rst) and [docs/](docs/): upstream QEMU's own documentation.
 - [Releases](https://github.com/kiln-vm/kiln-qemu/releases): binaries, patches and checksums per version.
 
@@ -607,37 +608,45 @@ Control command, 32 bytes:
 
 ### Patch categories
 
-| Category | Patches | What belongs here | Section in kiln-hardware-profile |
+| Category | Patch | What belongs here | Section in kiln-hardware-profile |
 | :--- | :--- | :--- | :--- |
-| Fix | 0001 | Bugs in upstream. The only category that may be always active, without an option | none |
-| Hardware identity | 0002 SMBIOS, 0003 ACPI, 0004 PCI / HDA | Models, IDs and firmware tables that the guest reads | `smbios`, `acpi`, `pci`, `disks` |
-| USB input | 0005 | Input reports of passed-through USB devices | none |
-| AMD virtualization | 0006 IOMMU, 0007 CPU | AMD features for running virtual machines inside the guest | `virtualization` |
+| USB fixes | 0001 | Bugs in the USB part of upstream. The only category that may be always active, without an option | none |
+| Hardware identity | 0002 | Models, IDs and firmware tables that the guest reads: SMBIOS, ACPI, PCI / HDA | `smbios`, `acpi`, `pci`, `disks` |
+| USB input | 0003 | Input reports of passed-through USB devices | none |
+| AMD virtualization | 0004 | AMD features for running virtual machines inside the guest: IOMMU, CPU | `virtualization` |
+
+Up to v1.2.0 there were seven patches; the [changelog](docs/kiln-qemu/CHANGELOG.md) lists the old and
+the new numbers.
 
 When something new is added:
 
-1. If a patch for the same subsystem exists, it goes into that patch; otherwise it becomes a new one
-   with the next number. Existing numbers never change.
-2. Except for fixes, everything has its own option, and without it nothing differs from upstream.
-3. What can be tested automatically comes with a test in `tests/qtest/`, as 0006 and 0007 do.
+1. One category, one patch: it goes into the patch of its category. Only if none of the four fits, it
+   becomes a new category and a new patch with the next number. Existing numbers never change.
+2. Except for the USB fixes, everything has its own option, and without it nothing differs from upstream.
+3. What can be tested automatically comes with a test in `tests/qtest/`, as 0004 does.
 4. It is described in the matching section of [PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md) and in the
    changelog. If the plugin has to fill in the value, the matching section of the plugin gets a
    switch that is off by default.
 
-Every patch applies to the upstream tag on its own, except 0004, which needs 0003 first.
+The four patches do not depend on each other: every one applies to the upstream tag on its own.
 
 ### Maintaining the series
 
-The series is maintained as one commit per subsystem on top of the upstream tag; follow-up fixes
-are folded into the patch they fix (0001 combines `fbcc2ece6` and `e4aeac842`, 0002 combines
-`65fe9aebd`, `ce520b147` and `cdbf5f33e`, 0004 combines `fb0e93718` and `6aa0428f3`, 0005 combines
-`d5a8ab524`, `7908fdaa6`, `81ca850a2` and `2ecb152af`).
+The series is maintained as one commit per category on top of the upstream tag; follow-up changes
+are folded into the patch they belong to. On `main` every change is still a commit of its own:
+
+- 0001: `fbcc2ece6`, `e4aeac842`
+- 0002: SMBIOS `65fe9aebd`, `ce520b147`, `cdbf5f33e`; ACPI `29bae7377`; PCI / HDA `fb0e93718`, `6aa0428f3`
+- 0003: `d5a8ab524`, `7908fdaa6`, `81ca850a2`, `2ecb152af`
+- 0004: IOMMU `090bd633c`; CPU `c90a1af44`
+
+`9383ea27b` only tidies the code style; its parts are in 0002 and 0003.
 
 ```mermaid
 flowchart LR
     A["Import new upstream<br/>tag upstream-vX"] --> B["git am patches/*.patch<br/>resolve conflicts"]
     B --> C["build and test<br/>configure + ninja"]
-    C --> D["fold fixes per subsystem<br/>git format-patch"]
+    C --> D["fold changes per category<br/>git format-patch"]
     D --> E["git am onto a clean tag<br/>diff against main"]
     E --> F["tag, release binary,<br/>patches, SHA256SUMS"]
 ```
@@ -658,7 +667,7 @@ git diff --quiet main -- . ':!patches' ':!docs/kiln-qemu' ':!README*' && echo id
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-series-check-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/term-series-check-light.svg">
-  <img alt="Terminal: git am of patches 0001 to 0007 onto upstream-v11.1.4 reproduces the source on main" src="docs/kiln-qemu/images/term-series-check-light.svg">
+  <img alt="Terminal: git am of patches 0001 to 0004 onto upstream-v11.1.4 reproduces the source on main" src="docs/kiln-qemu/images/term-series-check-light.svg">
 </picture>
 
 ## Project layout
@@ -667,26 +676,26 @@ Only the parts that differ from upstream QEMU:
 
 ```text
 kiln-qemu/
-├── patches/                     # 0001–0007, git format-patch against upstream-v11.1.4
+├── patches/                     # 0001–0004, git format-patch against upstream-v11.1.4
 ├── docs/kiln-qemu/
 │   ├── PARAMETERS.md            # option reference (Chinese)
 │   ├── INPUT-SOCKETS.md         # input observer and control sockets (Chinese)
 │   ├── CHANGELOG.md             # release notes (Chinese)
 │   └── images/                  # README pictures (light/dark SVG)
-├── hw/usb/host-libusb.c         # 0001, 0005
+├── hw/usb/host-libusb.c         # 0001, 0003
 ├── hw/smbios/smbios.c           # 0002
-├── hw/acpi/aml-build.c          # 0003
-├── hw/i386/acpi-build.c         # 0003, 0006
-├── hw/i386/amd_iommu.c          # 0006
+├── hw/acpi/aml-build.c          # 0002
+├── hw/i386/acpi-build.c         # 0002, 0004
+├── hw/i386/amd_iommu.c          # 0004
 ├── hw/i386/fw_cfg.c             # 0002
-├── hw/i386/x86.c                # 0003, 0004
-├── hw/pci/pci.c                 # 0004
-├── hw/nvme/ctrl.c               # 0004
-├── hw/audio/hda-codec.c         # 0004
-├── target/i386/cpu.c            # 0007
-├── tests/qtest/                 # amd-iommu-test.c (0006), test-x86-cpuid-compat.c (0007)
-├── include/hw/…                 # 0002–0004 headers
-├── qemu-options.hx              # 0002, 0006
+├── hw/i386/x86.c                # 0002
+├── hw/pci/pci.c                 # 0002
+├── hw/nvme/ctrl.c               # 0002
+├── hw/audio/hda-codec.c         # 0002
+├── target/i386/cpu.c            # 0004
+├── tests/qtest/                 # tests of 0004: amd-iommu-test.c, test-x86-cpuid-compat.c
+├── include/hw/…                 # headers of 0002
+├── qemu-options.hx              # 0002, 0004
 ├── README.md                    # this file
 └── README.zh-CN.md              # Chinese version
 ```

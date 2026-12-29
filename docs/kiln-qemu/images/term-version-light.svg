@@ -21,15 +21,15 @@
 <circle cx="60" cy="19" r="6" fill="#28c840"/>
 <text x="321" y="23.5" class="mono t-muted" font-size="12.5" font-weight="500" text-anchor="middle" xml:space="preserve">qemu-system-x86_64 --version · kiln host qemu</text>
 <text x="20" y="69.5" class="mono" font-size="13.5" xml:space="preserve"><tspan font-weight="700" fill="#1a7f37">$ </tspan><tspan fill="#1f2328">qemu-system-x86_64 --version</tspan></text>
-<text x="20" y="90.425" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1f2328">QEMU emulator version 11.1.4 </tspan><tspan fill="#0969da">(v1.2.0)</tspan></text>
+<text x="20" y="90.425" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1f2328">QEMU emulator version 11.1.4 </tspan><tspan fill="#0969da">(v1.2.1)</tspan></text>
 <text x="20" y="111.35" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#6e7781">Copyright (c) 2003-2026 Fabrice Bellard and the QEMU Project developers</tspan></text>
 <text x="20" y="132.275" class="mono" font-size="13.5" xml:space="preserve"><tspan font-weight="700" fill="#1a7f37">$ </tspan><tspan fill="#1f2328">kiln host qemu</tspan></text>
 <text x="20" y="153.2" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1b7c83">binary</tspan><tspan fill="#1f2328">     /opt/kiln-qemu/bin/qemu-system-x86_64</tspan></text>
-<text x="20" y="174.125" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1b7c83">version</tspan><tspan fill="#1f2328">    QEMU emulator version 11.1.4 (v1.2.0)</tspan></text>
+<text x="20" y="174.125" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1b7c83">version</tspan><tspan fill="#1f2328">    QEMU emulator version 11.1.4 (v1.2.1)</tspan></text>
 <text x="20" y="195.05" class="mono" font-size="13.5" xml:space="preserve"><tspan font-weight="700" fill="#1a7f37">$ </tspan><tspan fill="#1f2328">kiln host qemu --json</tspan></text>
 <text x="20" y="215.975" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1f2328">{</tspan></text>
 <text x="20" y="236.9" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1f2328">  </tspan><tspan fill="#1b7c83">&quot;binary&quot;</tspan><tspan fill="#1f2328">: </tspan><tspan fill="#1a7f37">&quot;/opt/kiln-qemu/bin/qemu-system-x86_64&quot;</tspan><tspan fill="#1f2328">,</tspan></text>
-<text x="20" y="257.825" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1f2328">  </tspan><tspan fill="#1b7c83">&quot;version&quot;</tspan><tspan fill="#1f2328">: </tspan><tspan fill="#1a7f37">&quot;QEMU emulator version 11.1.4 (v1.2.0)&quot;</tspan><tspan fill="#1f2328">,</tspan></text>
+<text x="20" y="257.825" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1f2328">  </tspan><tspan fill="#1b7c83">&quot;version&quot;</tspan><tspan fill="#1f2328">: </tspan><tspan fill="#1a7f37">&quot;QEMU emulator version 11.1.4 (v1.2.1)&quot;</tspan><tspan fill="#1f2328">,</tspan></text>
 <text x="20" y="278.75" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1f2328">  </tspan><tspan fill="#1b7c83">&quot;problem&quot;</tspan><tspan fill="#1f2328">: </tspan><tspan fill="#8250df">null</tspan></text>
 <text x="20" y="299.675" class="mono" font-size="13.5" xml:space="preserve"><tspan fill="#1f2328">}</tspan></text>
 </svg>
