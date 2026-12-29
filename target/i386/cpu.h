@@ -2487,6 +2487,9 @@ struct ArchCPU {
      */
     bool pdcm_on_even_without_pmu;
 
+    /* Number of ASIDs that a nested hypervisor sees, CPUID[0x8000000A].EBX */
+    uint32_t svm_asids;
+
     /* Number of physical address bits supported */
     uint32_t phys_bits;
 

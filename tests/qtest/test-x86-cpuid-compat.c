@@ -357,6 +357,15 @@ static const CpuidTestArgs cpuid_tests[] = {
         "486", "xlevel2=0xC0000002,xstore=on",
         NULL, "xlevel2", 0xC0000002,
     },
+    /* CPUID[0x8000000A].EBX: */
+    {
+        "x86/cpuid/svm-asids/default",
+        "phenom", NULL, NULL, "x-svm-asids", 16,
+    },
+    {
+        "x86/cpuid/svm-asids/set",
+        "phenom", "x-svm-asids=32768", NULL, "x-svm-asids", 32768,
+    },
 };
 
 /*
