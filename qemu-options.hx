@@ -1365,6 +1365,14 @@ SRST
         128-bit IRTE format with 32-bit destination field by the guest. Required
         to support routing interrupts to vCPUs with APIC IDs larger than 0xff.
 
+    ``x-slot-alias=on|off`` (default: off)
+        Functions 1 to 7 of the slot below a PCIe port use the requester ID of
+        function 0, and the IVRS table lists them as its aliases. This lets
+        ``-device vfio-pci,...`` pass through the functions of one device that
+        share a host IOMMU group, such as a graphics card and its audio
+        controller. The ``amd-iommu`` device must come before them on the
+        command line.
+
 ERST
 
 DEF("name", HAS_ARG, QEMU_OPTION_name,

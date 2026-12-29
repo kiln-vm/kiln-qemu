@@ -1754,12 +1754,22 @@ build_waet(GArray *table_data, BIOSLinker *linker, const char *oem_id,
 static void
 insert_ivhd(PCIBus *bus, PCIDevice *dev, void *opaque)
 {
+    AMDVIState *s = AMD_IOMMU_DEVICE(x86_iommu_get_default());
     GArray *table_data = opaque;
+    int alias = amdvi_alias_devfn(s, bus, dev->devfn);
     uint32_t entry;
 
-    /* "Select" IVHD entry, type 0x2 */
-    entry = PCI_BUILD_BDF(pci_bus_num(bus), dev->devfn) << 8 | 0x2;
-    build_append_int_noprefix(table_data, entry, 4);
+    if (alias != dev->devfn) {
+        /* "Alias Select" IVHD entry, type 0x42, 8 bytes */
+        entry = PCI_BUILD_BDF(pci_bus_num(bus), dev->devfn) << 8 | 0x42;
+        build_append_int_noprefix(table_data, entry, 4);
+        entry = PCI_BUILD_BDF(pci_bus_num(bus), alias) << 8 | 0x0;
+        build_append_int_noprefix(table_data, entry, 4);
+    } else {
+        /* "Select" IVHD entry, type 0x2 */
+        entry = PCI_BUILD_BDF(pci_bus_num(bus), dev->devfn) << 8 | 0x2;
+        build_append_int_noprefix(table_data, entry, 4);
+    }
 
     if (object_dynamic_cast(OBJECT(dev), TYPE_PCI_BRIDGE)) {
         PCIBus *sec_bus = pci_bridge_get_sec_bus(PCI_BRIDGE(dev));
@@ -1782,8 +1792,29 @@ insert_ivhd(PCIBus *bus, PCIDevice *dev, void *opaque)
              * be more thorough here.
              */
             if (sec == sub) { /* leaf bus */
+                int first = PCI_DEVFN(0, 0);
+
+                /*
+                 * With x-slot-alias=on, functions 1 to 7 of the slot are
+                 * aliases of function 0, also those plugged in later.
+                 */
+                if (amdvi_alias_devfn(s, sec_bus, PCI_DEVFN(0, 7)) == first) {
+                    /* "Select" IVHD entry, type 0x2 */
+                    entry = PCI_BUILD_BDF(sec, first) << 8 | 0x2;
+                    build_append_int_noprefix(table_data, entry, 4);
+                    /* "Alias Start of Range" IVHD entry, type 0x43, 8 bytes */
+                    entry = PCI_BUILD_BDF(sec, PCI_DEVFN(0, 1)) << 8 | 0x43;
+                    build_append_int_noprefix(table_data, entry, 4);
+                    entry = PCI_BUILD_BDF(sec, first) << 8 | 0x0;
+                    build_append_int_noprefix(table_data, entry, 4);
+                    /* "End of Range" IVHD entry, type 0x4 */
+                    entry = PCI_BUILD_BDF(sec, PCI_DEVFN(0, 7)) << 8 | 0x4;
+                    build_append_int_noprefix(table_data, entry, 4);
+                    first = PCI_DEVFN(1, 0);
+                }
+
                 /* "Start of Range" IVHD entry, type 0x3 */
-                entry = PCI_BUILD_BDF(sec, PCI_DEVFN(0, 0)) << 8 | 0x3;
+                entry = PCI_BUILD_BDF(sec, first) << 8 | 0x3;
                 build_append_int_noprefix(table_data, entry, 4);
                 /* "End of Range" IVHD entry, type 0x4 */
                 entry = PCI_BUILD_BDF(sub, PCI_DEVFN(31, 7)) << 8 | 0x4;
@@ -1808,7 +1839,7 @@ insert_ivhd(PCIBus *bus, PCIDevice *dev, void *opaque)
                 pcie_cap_get_type(dev) == PCI_EXP_TYPE_PCI_BRIDGE) {
                 dev_id_b = dev_id_a;
             } else {
-                dev_id_b = PCI_BUILD_BDF(pci_bus_num(bus), dev->devfn);
+                dev_id_b = PCI_BUILD_BDF(pci_bus_num(bus), alias);
             }
 
             /* "Alias Start of Range" IVHD entry, type 0x43, 8 bytes */

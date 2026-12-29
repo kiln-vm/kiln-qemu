@@ -374,8 +374,12 @@ struct AMDVIState {
 
     /* DMA address translation */
     bool dma_remap;
+
+    /* x-slot-alias=on command line, see amdvi_alias_devfn() */
+    bool slot_alias;
 };
 
 uint64_t amdvi_extended_feature_register(AMDVIState *s);
+int amdvi_alias_devfn(AMDVIState *s, PCIBus *bus, int devfn);
 
 #endif

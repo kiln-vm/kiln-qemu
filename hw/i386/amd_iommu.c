@@ -2207,6 +2207,43 @@ static int __amdvi_int_remap_msi(AMDVIState *iommu,
     return ret;
 }
 
+/*
+ * VFIO attaches a host IOMMU group to a single address space, while every
+ * function has its own here.  With x-slot-alias=on, functions 1 to 7 of the
+ * slot below a PCIe port use the requester ID of function 0, for DMA and for
+ * interrupts, so that a multi-function device in one group can be assigned.
+ * insert_ivhd() describes the same rule to the guest.
+ */
+int amdvi_alias_devfn(AMDVIState *s, PCIBus *bus, int devfn)
+{
+    if (s->slot_alias && !PCI_SLOT(devfn) &&
+        pci_bus_is_express(bus) && !pci_bus_is_root(bus)) {
+        return PCI_DEVFN(0, 0);
+    }
+    return devfn;
+}
+
+/* amdvi_alias_devfn() for the source ID of an interrupt */
+static uint16_t amdvi_alias_sid(AMDVIState *s, uint16_t sid)
+{
+    PCMachineState *pcms;
+    PCIDevice *dev;
+
+    if (!s->slot_alias) {
+        return sid;
+    }
+
+    pcms = PC_MACHINE(qdev_get_machine());
+    dev = pci_find_device(pcms->pcibus, PCI_BUS_NUM(sid),
+                          PCI_BDF_TO_DEVFN(sid));
+    if (!dev) {
+        return sid;
+    }
+
+    return PCI_BUILD_BDF(PCI_BUS_NUM(sid),
+                         amdvi_alias_devfn(s, pci_get_bus(dev), dev->devfn));
+}
+
 /* Interrupt remapping for MSI/MSI-X entry */
 static int amdvi_int_remap_msi(AMDVIState *iommu,
                                MSIMessage *origin,
@@ -2239,6 +2276,7 @@ static int amdvi_int_remap_msi(AMDVIState *iommu,
         goto out;
     }
 
+    sid = amdvi_alias_sid(iommu, sid);
     if (!amdvi_get_dte(iommu, sid, dte)) {
         return -AMDVI_IR_ERR;
     }
@@ -2408,6 +2446,7 @@ static AddressSpace *amdvi_host_dma_iommu(PCIBus *bus, void *opaque, int devfn)
     AMDVIAddressSpace *amdvi_dev_as;
     AMDVIAsKey *key;
 
+    devfn = amdvi_alias_devfn(s, bus, devfn);
     amdvi_dev_as = amdvi_as_lookup(s, bus, devfn);
 
     /* allocate memory during the first run */
@@ -2757,6 +2796,7 @@ static const Property amdvi_properties[] = {
     DEFINE_PROP_BOOL("xtsup", AMDVIState, xtsup, false),
     DEFINE_PROP_STRING("pci-id", AMDVIState, pci_id),
     DEFINE_PROP_BOOL("dma-remap", AMDVIState, dma_remap, false),
+    DEFINE_PROP_BOOL("x-slot-alias", AMDVIState, slot_alias, false),
 };
 
 static const VMStateDescription vmstate_amdvi_sysbus = {
