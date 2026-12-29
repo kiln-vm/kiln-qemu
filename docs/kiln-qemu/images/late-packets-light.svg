@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 452" width="1280" height="452" role="img" aria-label="0001 USB sound while the guest stands still for 136 ms">
+<title>0001 USB sound while the guest stands still for 136 ms</title>
+<defs>
+  <style>
+    .sans { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace; }
+    .t-text { fill: #1f2328; }
+    .t-muted { fill: #59636e; }
+    .t-subtle { fill: #818b98; }
+    
+  </style>
+<linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f6f8fa"/></linearGradient>
+<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.1" fill="#d1d9e0"/></pattern>
+</defs>
+<rect x="0" y="0" width="1280" height="452" rx="16" fill="url(#bg-grad)" stroke="none" stroke-width="1"/>
+<rect x="0.5" y="0.5" width="1279" height="451" rx="16" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<text x="40" y="48" class="sans t-text" font-size="20" font-weight="700" text-anchor="start" xml:space="preserve">0001 · the guest stands still for 136 ms while sound plays</text><text x="40" y="70" class="sans t-muted" font-size="12.5" font-weight="400" text-anchor="start" xml:space="preserve">One packet per millisecond, 30 ms queued ahead; measured in the automatic test</text>
+<rect x="36" y="96" width="1208" height="292" rx="12" fill="#f6f8fa" stroke="none" stroke-width="1"/>
+<rect x="36.5" y="96.5" width="1207" height="291" rx="12" fill="none" stroke="#d1d9e0" stroke-width="1"/>
+<path d="M355.92,108 V358" stroke="#d1d9e0"/>
+<text x="355.92" y="376" class="mono t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">0 ms</text>
+<path d="M542.32,108 V358" stroke="#d1d9e0"/>
+<text x="542.32" y="376" class="mono t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">500 ms</text>
+<path d="M728.72,108 V358" stroke="#d1d9e0"/>
+<text x="728.72" y="376" class="mono t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">1000 ms</text>
+<path d="M915.12,108 V358" stroke="#d1d9e0"/>
+<text x="915.12" y="376" class="mono t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">1500 ms</text>
+<path d="M1101.52,108 V358" stroke="#d1d9e0"/>
+<text x="1101.52" y="376" class="mono t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">2000 ms</text>
+<text x="56" y="141" class="sans t-text" font-size="14.5" font-weight="700" text-anchor="start" xml:space="preserve">Guest</text>
+<text x="56" y="160" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">running</text>
+<rect x="300" y="124" width="55.92" height="40" rx="6" fill="#1d4ed8" stroke="none" stroke-width="1" fill-opacity="0.22"/>
+<rect x="300.5" y="124.5" width="54.92" height="39" rx="6" fill="none" stroke="#1d4ed8" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="406.621" y="124" width="825.379" height="40" rx="6" fill="#1d4ed8" stroke="none" stroke-width="1" fill-opacity="0.22"/>
+<rect x="407.121" y="124.5" width="824.379" height="39" rx="6" fill="none" stroke="#1d4ed8" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="356.92" y="127" width="48.7008" height="34" rx="4" fill="#bc4c00" stroke="none" stroke-width="1" fill-opacity="0.16"/>
+<rect x="357.42" y="127.5" width="47.7008" height="33" rx="4" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="418.621" y="149" class="sans t-text" font-size="13.5" font-weight="700" text-anchor="start" xml:space="preserve">stands still for 136 ms</text>
+<text x="56" y="225" class="sans t-text" font-size="14.5" font-weight="700" text-anchor="start" xml:space="preserve">Upstream QEMU</text>
+<text x="56" y="244" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">sound at the headset</text>
+<rect x="300" y="208" width="66.7312" height="40" rx="6" fill="#1a7f37" stroke="none" stroke-width="1" fill-opacity="0.22"/>
+<rect x="300.5" y="208.5" width="65.7312" height="39" rx="6" fill="none" stroke="#1a7f37" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="1130.23" y="208" width="101.774" height="40" rx="6" fill="#1a7f37" stroke="none" stroke-width="1" fill-opacity="0.22"/>
+<rect x="1130.73" y="208.5" width="100.774" height="39" rx="6" fill="none" stroke="#1a7f37" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="367.731" y="211" width="761.494" height="34" rx="4" fill="#cf222e" stroke="none" stroke-width="1" fill-opacity="0.16"/>
+<rect x="368.231" y="211.5" width="760.494" height="33" rx="4" fill="none" stroke="#cf222e" stroke-width="1.4"/>
+<text x="748.478" y="233" class="sans" fill="#cf222e" font-size="14" font-weight="700" text-anchor="middle" xml:space="preserve">silent for 2048 ms</text>
+<text x="56" y="309" class="sans t-text" font-size="14.5" font-weight="700" text-anchor="start" xml:space="preserve">kiln-qemu 0001</text>
+<text x="56" y="328" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">sound at the headset</text>
+<rect x="300" y="292" width="66.7312" height="40" rx="6" fill="#1a7f37" stroke="none" stroke-width="1" fill-opacity="0.22"/>
+<rect x="300.5" y="292.5" width="65.7312" height="39" rx="6" fill="none" stroke="#1a7f37" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="406.621" y="292" width="825.379" height="40" rx="6" fill="#1a7f37" stroke="none" stroke-width="1" fill-opacity="0.22"/>
+<rect x="407.121" y="292.5" width="824.379" height="39" rx="6" fill="none" stroke="#1a7f37" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="367.731" y="295" width="37.8896" height="34" rx="4" fill="#cf222e" stroke="none" stroke-width="1" fill-opacity="0.16"/>
+<rect x="368.231" y="295.5" width="36.8896" height="33" rx="4" fill="none" stroke="#cf222e" stroke-width="1.4"/>
+<text x="418.621" y="317" class="sans t-text" font-size="13.5" font-weight="700" text-anchor="start" xml:space="preserve">silent for 107 ms</text>
+<text x="40" y="418" class="sans t-muted" font-size="13" font-weight="400" text-anchor="start" xml:space="preserve">Each packet names its millisecond with a number that comes around every 2048 ms. Upstream takes a packet that is more than 32 ms late for one of the next round.</text>
+</svg>

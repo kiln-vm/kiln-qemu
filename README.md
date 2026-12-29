@@ -52,14 +52,14 @@ for Kiln, this repository replaces a pile of local edits with one tagged tree an
 
 The tree is upstream QEMU v11.1.4 (tag `upstream-v11.1.4`) with the four patches applied and the
 Kiln documentation added. Everything that patches 0002–0004 add has its own option and stays as
-upstream until you set it. Only 0001 has no option and is always active: it fixes the handling of
-USB `SET_CONFIGURATION`.
+upstream until you set it. Only 0001 has no option and is always active: it fixes two bugs in the
+USB part of upstream.
 
 | | |
 | :--- | :--- |
-| Version | `v1.2.1` (2026-12-29), binary reports `QEMU emulator version 11.1.4 (v1.2.1)` |
+| Version | `v1.2.2` (2026-12-29), binary reports `QEMU emulator version 11.1.4 (v1.2.2)` |
 | Upstream base | QEMU `v11.1.4`, tag `upstream-v11.1.4` (commit `6d7abfe5d`) |
-| Patch series | 4 patches, 22 files, +1835 / −30 lines against the upstream tag |
+| Patch series | 4 patches, 24 files, +1999 / −35 lines against the upstream tag |
 | Build | `x86_64-softmmu` only, KVM, installed to `/opt/kiln-qemu` |
 | Language | C |
 | Platform | Linux x86_64 host; patch 0003 is Linux only |
@@ -68,7 +68,8 @@ USB `SET_CONFIGURATION`.
 
 | Patch | Category | Subsystem | Files | Adds | Since |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| [0001](patches/0001-usb-host-return-STALL-on-invalid-SET_CONFIGURATION-p.patch) | USB fixes | USB passthrough | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` fix (no option) | v1.0.0, reworked v1.1.1 |
+| [0001](patches/0001-hw-usb-fix-invalid-SET_CONFIGURATION-and-late-isochr.patch) | USB fixes | USB passthrough | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` fix (no option) | v1.0.0, reworked v1.1.1 |
+| | | USB controller | `hw/usb/hcd-xhci.c`, `usb-hcd-xhci-test.c` | late sound packets are sent at once (no option) | v1.2.2 |
 | [0002](patches/0002-hw-add-options-for-SMBIOS-ACPI-PCI-and-HDA-identity.patch) | Hardware identity | SMBIOS | `smbios.c`, `smbios.h`, `fw_cfg.c`, `qemu-options.hx` | `chassis-type`, `processor-*`, `error-correction`, `form_factor`, `mem_type`, … | v1.0.0, extended v1.1.4 |
 | | | ACPI | `aml-build.c`, `acpi-build.c`, `x86.c` | `x-oem-creator-id`, `x-fwcfg-acpi`, `x-acpi-waet` | v1.0.0 |
 | | | PCI / HDA | `pci.c`, `x86.c`, `nvme/ctrl.c`, `hda-codec.c` | `x-id-*`, `x-pci-subvendor-id`, `x-pci-subdevice-id` | v1.0.0, extended v1.1.4 |
@@ -110,7 +111,30 @@ What belongs in each category, and where something new goes: [Patch categories](
   synchronously: releasing the interfaces already ends their transfers, and the wait could stop
   the main loop for up to 250 ms.
 
-This patch has no option; it applies to every `usb-host` device.
+This fix has no option; it applies to every `usb-host` device.
+
+### USB sound no longer stops for two seconds (0001)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/late-packets-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/late-packets-light.svg">
+  <img alt="Patch 0001: how long USB sound stops when the guest stands still for 136 ms, upstream and with the fix" src="docs/kiln-qemu/images/late-packets-light.svg" width="100%">
+</picture>
+
+- **The cause.** USB sound is sent as one packet per millisecond, and Windows writes into each
+  packet the millisecond in which it has to go out. That number, the Frame ID, has only 11 bits
+  and comes around every 2048 ms. Upstream takes a packet that is more than 32 ms late for one of
+  the next round and waits for that. So when the guest or QEMU stands still for a moment, headset
+  and microphone go silent for two seconds. Right after the number has come around, 1 ms is enough.
+- **Late packets are now sent at once.** The specification of the USB controller (xHCI §4.11.2.5)
+  allows software to schedule at most 895 ms ahead, so a number beyond that has already passed.
+  Packets that are not due yet wait for their time, as upstream does.
+- **A long backlog is sent as well.** Upstream handles at most 256 packets in one go. The rest
+  follows in the next 0.125 ms without another notification from the guest, unless the guest stops
+  the endpoint.
+
+While the guest stands still there is still no sound; the fix removes the two seconds on top of
+that. It has no option and applies to every USB device on `qemu-xhci` and `nec-usb-xhci`.
 
 ### SMBIOS fields (0002)
 
@@ -266,8 +290,9 @@ Without a path no socket is created and reports reach the guest unchanged.
   `patches/` is one category of changes on top of it; `git am` of all four onto the tag gives the
   same code as the `main` branch (see [Development](#development)).
 - **Patches.** One per category: 0001, USB fixes, and 0003, USB input, touch USB passthrough
-  (`hw/usb/host-libusb.c`); 0002 touches hardware identity: SMBIOS, ACPI and PCI IDs (`pci.c`, the
-  x86 machine, NVMe and the HDA codec); 0004 touches AMD virtualization: the emulated IOMMU and the CPU.
+  (`hw/usb/host-libusb.c`), 0001 also the USB controller (`hw/usb/hcd-xhci.c`); 0002 touches
+  hardware identity: SMBIOS, ACPI and PCI IDs (`pci.c`, the x86 machine, NVMe and the HDA codec);
+  0004 touches AMD virtualization: the emulated IOMMU and the CPU.
 - **Build.** One `qemu-system-x86_64` for `x86_64-softmmu` with KVM, installed under
   `/opt/kiln-qemu/bin/`, with `share/qemu` pointing to the distribution's `/usr/share/qemu`.
 - **Consumers.** Kiln launches the binary set in `[qemu] binary` (per VM, else `host.toml`, else
@@ -297,6 +322,19 @@ flowchart LR
   <img alt="Patch 0001: USB replug sequence before and after v1.1.1" src="docs/kiln-qemu/images/usb-replug-light.svg" width="100%">
 </picture>
 
+### When the USB controller sends a sound packet (0001)
+
+```mermaid
+flowchart LR
+    A["sound packet<br/>with a Frame ID"] --> B{"Frame ID within<br/>the next 895 ms?"}
+    B -- "yes" --> W["wait for that<br/>millisecond"]
+    B -- "no, it is late" --> L["send it at once"]
+    L --> N{"256 packets<br/>in one go?"}
+    N -- "no" --> A
+    N -- "yes" --> T["go on after 0.125 ms"]
+    T --> A
+```
+
 ### A control command in the input bridge (0003)
 
 ```mermaid
@@ -314,7 +352,7 @@ flowchart LR
 
 ## In action
 
-The output below comes from the v1.2.1 binary and the `kiln` CLI; no guest was started.
+The output below comes from the v1.2.2 binary and the `kiln` CLI; no guest was started.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-version-dark.svg">
@@ -358,11 +396,11 @@ Each release carries `kiln-qemu-<version>-linux-x86_64.tar.gz` (a stripped `qemu
 built with the configure line below), the `.patch` files of that version and `SHA256SUMS.txt`.
 
 ```bash
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.1/kiln-qemu-v1.2.1-linux-x86_64.tar.gz
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.1/SHA256SUMS.txt
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.2/kiln-qemu-v1.2.2-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.2/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-mkdir kiln-qemu-v1.2.1 && tar -xzf kiln-qemu-v1.2.1-linux-x86_64.tar.gz -C kiln-qemu-v1.2.1
-sudo install -Dm755 "$(find kiln-qemu-v1.2.1 -type f -name qemu-system-x86_64)" \
+mkdir kiln-qemu-v1.2.2 && tar -xzf kiln-qemu-v1.2.2-linux-x86_64.tar.gz -C kiln-qemu-v1.2.2
+sudo install -Dm755 "$(find kiln-qemu-v1.2.2 -type f -name qemu-system-x86_64)" \
   /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
@@ -386,7 +424,7 @@ Configure, build and install (this is the configuration the release binaries use
 
 ```bash
 git clone https://github.com/kiln-vm/kiln-qemu.git && cd kiln-qemu
-git checkout v1.2.1
+git checkout v1.2.2
 mkdir -p build && cd build
 ../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
@@ -400,8 +438,8 @@ sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
-The version string comes from `git describe`, so a build of the `v1.2.1` tag reports
-`11.1.4 (v1.2.1)`. Release binaries are additionally stripped.
+The version string comes from `git describe`, so a build of the `v1.2.2` tag reports
+`11.1.4 (v1.2.2)`. Release binaries are additionally stripped.
 
 ### Patches only
 
@@ -590,7 +628,7 @@ Control command, 32 bytes:
 | Repository | Role | Latest | Language |
 | :--- | :--- | :--- | :--- |
 | [kiln](https://github.com/kiln-vm/kiln) | Orchestrator: `kilnd` daemon + `kiln` CLI | v0.9.3 | Rust |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + patches by category | v1.2.1 | C |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + patches by category | v1.2.2 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | Dynamic OEM UEFI firmware (edk2-stable202611) | v1.1.1 | EDK II / Python |
 | [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 plugin: coherent OEM hardware identity | v1.4.0 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows guest identity & consistency inspector | v1.2.0 | Go |
@@ -623,7 +661,7 @@ When something new is added:
 1. One category, one patch: it goes into the patch of its category. Only if none of the four fits, it
    becomes a new category and a new patch with the next number. Existing numbers never change.
 2. Except for the USB fixes, everything has its own option, and without it nothing differs from upstream.
-3. What can be tested automatically comes with a test in `tests/qtest/`, as 0004 does.
+3. What can be tested automatically comes with a test in `tests/qtest/`, as 0001 and 0004 do.
 4. It is described in the matching section of [PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md) and in the
    changelog. If the plugin has to fill in the value, the matching section of the plugin gets a
    switch that is off by default.
@@ -635,7 +673,7 @@ The four patches do not depend on each other: every one applies to the upstream 
 The series is maintained as one commit per category on top of the upstream tag; follow-up changes
 are folded into the patch they belong to. On `main` every change is still a commit of its own:
 
-- 0001: `fbcc2ece6`, `e4aeac842`
+- 0001: `fbcc2ece6`, `e4aeac842`, `87ab5a669`
 - 0002: SMBIOS `65fe9aebd`, `ce520b147`, `cdbf5f33e`; ACPI `29bae7377`; PCI / HDA `fb0e93718`, `6aa0428f3`
 - 0003: `d5a8ab524`, `7908fdaa6`, `81ca850a2`, `2ecb152af`
 - 0004: IOMMU `090bd633c`; CPU `c90a1af44`
@@ -683,6 +721,7 @@ kiln-qemu/
 │   ├── CHANGELOG.md             # release notes (Chinese)
 │   └── images/                  # README pictures (light/dark SVG)
 ├── hw/usb/host-libusb.c         # 0001, 0003
+├── hw/usb/hcd-xhci.c            # 0001
 ├── hw/smbios/smbios.c           # 0002
 ├── hw/acpi/aml-build.c          # 0002
 ├── hw/i386/acpi-build.c         # 0002, 0004
@@ -693,7 +732,7 @@ kiln-qemu/
 ├── hw/nvme/ctrl.c               # 0002
 ├── hw/audio/hda-codec.c         # 0002
 ├── target/i386/cpu.c            # 0004
-├── tests/qtest/                 # tests of 0004: amd-iommu-test.c, test-x86-cpuid-compat.c
+├── tests/qtest/                 # tests of 0001: usb-hcd-xhci-test.c; of 0004: amd-iommu-test.c, test-x86-cpuid-compat.c
 ├── include/hw/…                 # headers of 0002
 ├── qemu-options.hx              # 0002, 0004
 ├── README.md                    # this file

@@ -1,0 +1,354 @@
+From 681323a4f062dd688ad3b92d88c38664aa694637 Mon Sep 17 00:00:00 2001
+From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 06:18:12 -0500
+Subject: [PATCH] hw/usb: fix invalid SET_CONFIGURATION and late isochronous
+ transfers
+
+Two bugs of upstream that hit passed-through USB devices. Both fixes are
+always active.
+Consolidates fbcc2ece6, e4aeac842 and 87ab5a669.
+
+usb-host: return STALL on invalid SET_CONFIGURATION per USB 2.0 9.4.7
+
+Fixes high-polling-rate (4K/8K) USB HID mouse/keyboard enumeration under
+Windows when the guest sends SET_CONFIGURATION for an unsupported
+configuration index.
+
+- An unsupported bConfigurationValue gets STALL before any interface is
+  released or any URB is killed.
+- A valid SET_CONFIGURATION, even of the current configuration, releases
+  and claims the interfaces again, as upstream does, and drops the
+  isochronous rings of the old endpoints, as SET_INTERFACE does. The
+  former same-configuration shortcut trusted udev->configuration, which
+  outlived an unplug: after a replug the interfaces were never claimed,
+  SET_INTERFACE failed with LIBUSB_ERROR_NOT_FOUND and USB audio devices
+  stayed dead in the guest.
+- usb_host_release_interfaces() clears configuration, ninterfaces and
+  altsetting[], which usb_host_claim_interfaces() sets, so a stale
+  alternate setting cannot trip the assertion in usb_host_ep_update()
+  when a device is opened again.
+- No synchronous usb_host_abort_xfers() on SET_CONFIGURATION: releasing
+  the interfaces already ends their URBs, and the wait could stall the
+  main loop for up to 250 ms.
+
+hcd-xhci: run late isochronous transfers at once
+
+An isochronous TD names the frame it wants to run in with an 11-bit Frame
+ID, which comes around every 2048 ms. A TD that was more than 32 ms late,
+or late by any amount right after the counter had wrapped, was taken for
+one of the next round, and the endpoint stood still for up to two seconds.
+The sound of a USB headset stopped for that long whenever the guest or
+QEMU was held up for a moment. Upstream allowed for 32 ms of latency in
+cc03ff9d0a ("xhci iso: allow for some latency").
+
+- Software must not schedule a TD more than 895 ms ahead (xHCI 4.11.2.5),
+  so a frame further away than that has already passed: run the TD at once.
+  TDs up to 895 ms ahead wait exactly as before.
+- With more late TDs than TRANSFER_LIMIT, carry on in the next microframe,
+  because there may be no other doorbell for them. Stopping the endpoint
+  cancels that.
+- qtest: TDs that are early, on time and late, also across the wrap, and a
+  backlog of 300 late TDs with and without Stop Endpoint
+---
+ hw/usb/hcd-xhci.c               |  31 +++++--
+ hw/usb/host-libusb.c            |  36 +++++++++
+ tests/qtest/usb-hcd-xhci-test.c | 138 ++++++++++++++++++++++++++++++++
+ 3 files changed, 200 insertions(+), 5 deletions(-)
+
+diff --git a/hw/usb/hcd-xhci.c b/hw/usb/hcd-xhci.c
+index b5cc1ad2f..5fe7cc47c 100644
+--- a/hw/usb/hcd-xhci.c
++++ b/hw/usb/hcd-xhci.c
+@@ -1293,6 +1293,8 @@ static int xhci_ep_nuke_xfers(XHCIState *xhci, unsigned int slotid,
+         }
+         xhci_ep_free_xfer(xfer);
+     }
++    /* may also be set without a transfer, see TRANSFER_LIMIT */
++    timer_del(epctx->kick_timer);
+ 
+     ep = xhci_epid_to_usbep(epctx);
+     if (ep) {
+@@ -1792,11 +1794,22 @@ static void xhci_calc_iso_kick(XHCIState *xhci, XHCITransfer *xfer,
+             xfer->mfindex_kick = asap;
+         }
+     } else {
+-        xfer->mfindex_kick = ((xfer->trbs[0].control >> TRB_TR_FRAMEID_SHIFT)
+-                              & TRB_TR_FRAMEID_MASK) << 3;
+-        xfer->mfindex_kick |= mfindex & ~0x3fff;
+-        if (xfer->mfindex_kick + 0x100 < mfindex) {
+-            xfer->mfindex_kick += 0x4000;
++        /*
++         * The Frame ID comes around every 2048 ms. Software must not schedule
++         * a TD more than 895 ms ahead (4.11.2.5), so a frame further away than
++         * that has already passed. Run such a late TD at once, waiting until
++         * its number comes around again would stop the endpoint for up to two
++         * seconds.
++         */
++        uint64_t frame = ((xfer->trbs[0].control >> TRB_TR_FRAMEID_SHIFT)
++                          & TRB_TR_FRAMEID_MASK) << 3;
++        uint64_t ahead = (frame - mfindex) & 0x3fff;
++
++        if (ahead <= 895 * 8) {
++            xfer->mfindex_kick = mfindex + ahead;
++        } else {
++            /* the controller may not have been running for that long */
++            xfer->mfindex_kick = mfindex - MIN(0x4000 - ahead, mfindex);
+         }
+     }
+ }
+@@ -2044,6 +2057,14 @@ static void xhci_kick_epctx(XHCIEPContext *epctx, unsigned int streamid)
+         }
+         if (count++ > TRANSFER_LIMIT) {
+             trace_usb_xhci_enforced_limit("transfers");
++            if (epctx->type == ET_ISO_OUT || epctx->type == ET_ISO_IN) {
++                /*
++                 * More late TDs than we handle in one go. Continue in the
++                 * next microframe, there may be no other doorbell for them.
++                 */
++                timer_mod(epctx->kick_timer,
++                          qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 125000);
++            }
+             break;
+         }
+     }
+diff --git a/hw/usb/host-libusb.c b/hw/usb/host-libusb.c
+index 78f939b15..92ca5ecc1 100644
+--- a/hw/usb/host-libusb.c
++++ b/hw/usb/host-libusb.c
+@@ -1406,6 +1406,7 @@ static int usb_host_claim_interfaces(USBHostDevice *s, int configuration)
+ 
+ static void usb_host_release_interfaces(USBHostDevice *s)
+ {
++    USBDevice *udev = USB_DEVICE(s);
+     int i, rc;
+ 
+     for (i = 0; i < USB_MAX_INTERFACES; i++) {
+@@ -1417,6 +1418,17 @@ static void usb_host_release_interfaces(USBHostDevice *s)
+         usb_host_libusb_error("libusb_release_interface", rc);
+         s->ifs[i].claimed = false;
+     }
++
++    /*
++     * What usb_host_claim_interfaces() set no longer holds: a device
++     * plugged in again starts unconfigured, and a stale alternate setting
++     * would index past its descriptors in usb_host_ep_update().
++     */
++    for (i = 0; i < USB_MAX_INTERFACES; i++) {
++        udev->altsetting[i] = 0;
++    }
++    udev->ninterfaces   = 0;
++    udev->configuration = 0;
+ }
+ 
+ static void usb_host_set_address(USBHostDevice *s, int addr)
+@@ -1433,6 +1445,30 @@ static void usb_host_set_config(USBHostDevice *s, int config, USBPacket *p)
+ 
+     trace_usb_host_set_config(s->bus_num, s->addr, config);
+ 
++    /*
++     * Per USB 2.0 spec 9.4.7, if config != 0 and does not match any
++     * supported bConfigurationValue, return STALL without releasing
++     * active interfaces or killing in-flight URBs.
++     */
++    if (config != 0) {
++        struct libusb_config_descriptor *conf = NULL;
++        rc = libusb_get_config_descriptor_by_value(s->dev, config, &conf);
++        if (rc != 0) {
++            p->status = USB_RET_STALL;
++            if (rc == LIBUSB_ERROR_NO_DEVICE) {
++                usb_host_nodev(s);
++            }
++            return;
++        }
++        libusb_free_config_descriptor(conf);
++    }
++
++    /*
++     * A valid SET_CONFIGURATION, even of the current configuration,
++     * resets the device's endpoints: claim the interfaces again. Like
++     * SET_INTERFACE, drop the isochronous rings of the old endpoints.
++     */
++    usb_host_iso_free_all(s);
+     usb_host_release_interfaces(s);
+     if (s->ddesc.bNumConfigurations != 1) {
+         rc = libusb_set_configuration(s->dh, config);
+diff --git a/tests/qtest/usb-hcd-xhci-test.c b/tests/qtest/usb-hcd-xhci-test.c
+index be09b838c..c5bd1765c 100644
+--- a/tests/qtest/usb-hcd-xhci-test.c
++++ b/tests/qtest/usb-hcd-xhci-test.c
+@@ -43,6 +43,7 @@
+ #define TRB_C                   (1 << 0)
+ #define TRB_TR_IOC              (1 << 5)
+ #define TRB_TR_SIA              (1U << 31)
++#define TRB_TR_FRAMEID(frame)   (((frame) & 0x7ff) << 20)
+ #define TRB_TYPE(t)             ((t) << 10)
+ #define TRB_GET_TYPE(control)   (((control) >> 10) & 0x3f)
+ #define TRB_GET_CCODE(status)   ((status) >> 24)
+@@ -50,13 +51,16 @@
+ 
+ #define TR_NORMAL              1
+ #define TR_ISOCH                5
++#define TR_LINK                 6
+ #define CR_ENABLE_SLOT          9
+ #define CR_ADDRESS_DEVICE       11
+ #define CR_CONFIGURE_ENDPOINT   12
++#define CR_STOP_ENDPOINT        15
+ #define ER_TRANSFER             32
+ #define ER_COMMAND_COMPLETE     33
+ #define CC_SUCCESS              1
+ #define CC_TRB_ERROR            5
++#define CC_STALL_ERROR          6
+ 
+ #define EP_TYPE_ISOCH_OUT       1
+ #define EP_TYPE_CONTROL         4
+@@ -455,6 +459,136 @@ static void test_xhci_isoch_mfindex_32bit(void)
+     xhci_test_end(&x);
+ }
+ 
++/*
++ * An isoch TD without SIA names the frame it wants to run in. Software must
++ * not schedule it more than 895 ms ahead, so any other Frame ID is one that
++ * has passed. Such a TD is late and has to run at once, not when its number
++ * comes around again two seconds later.
++ */
++static void test_xhci_isoch_frame_id(void)
++{
++    static const struct {
++        unsigned int now;       /* frames since the controller was started */
++        int ahead;              /* frames until the TD is due */
++    } tests[] = {
++        {   10,   -33 },        /* before the controller was started */
++        { 1000,     0 },
++        { 1001,    10 },
++        { 1100,   895 },
++        { 2040,   100 },        /* after the Frame ID has wrapped */
++        { 3000,    -1 },
++        { 3001,   -32 },
++        { 3002,   -33 },
++        { 3003,  -136 },
++        { 3004, -1152 },
++        { 4096,    -1 },        /* before the Frame ID has wrapped */
++        { 4106,   -33 },
++    };
++    uint64_t ring, data, mfindex = 0;
++    XHCITest x;
++
++    if (!xhci_test_supported("usb-audio")) {
++        return;
++    }
++
++    xhci_test_start(&x, "-audiodev none,id=snd0 "
++                        "-device usb-audio,audiodev=snd0");
++    ring = xhci_configure_ep(&x, 2, EP_TYPE_ISOCH_OUT, 3, 64);
++    data = xhci_alloc_page(&x);
++
++    for (int i = 0; i < ARRAY_SIZE(tests); i++) {
++        uint64_t now = tests[i].now * 8;
++        uint32_t status, control;
++
++        qtest_clock_step(x.qts, (now - mfindex) * XHCI_MICROFRAME_NS);
++        mfindex = now;
++        g_assert_cmpuint(xhci_readl(&x, x.runtime), ==, now & 0x3fff);
++
++        xhci_write_trb(&x, ring + 16 * i, data, 64,
++                       TRB_TYPE(TR_ISOCH) | TRB_TR_IOC | TRB_C |
++                       TRB_TR_FRAMEID(tests[i].now + tests[i].ahead));
++        xhci_writel(&x, x.doorbell + 4 * x.slot, 2);
++
++        if (tests[i].ahead > 0) {
++            uint64_t wait = tests[i].ahead * 8;
++
++            qtest_clock_step(x.qts, wait * XHCI_MICROFRAME_NS - 1);
++            g_assert_false(xhci_next_event(&x, NULL, NULL));
++            qtest_clock_step(x.qts, 1);
++            mfindex += wait;
++        }
++
++        /* As above usb-audio stalls the TD, what matters is when. */
++        g_assert_true(xhci_next_event(&x, &status, &control));
++        g_assert_cmpuint(TRB_GET_TYPE(control), ==, ER_TRANSFER);
++        g_assert_cmpuint(TRB_GET_CCODE(status), ==, CC_STALL_ERROR);
++        while (xhci_next_event(&x, NULL, NULL)) {
++            /* drop the ring underrun event */
++        }
++    }
++
++    xhci_test_end(&x);
++}
++
++/*
++ * The controller handles a limited number of TDs in one go. With more late TDs
++ * than that it has to carry on without another doorbell, but not after the
++ * endpoint has been stopped. The bulk endpoint of usb-serial takes the data
++ * without further setup, so tell the controller that it is isoch.
++ */
++static void test_xhci_isoch_late_backlog(void)
++{
++    const unsigned int epid = 4, count = 300, link = 0x1000 / 16 - 1;
++    uint64_t data;
++    XHCITest x;
++
++    if (!xhci_test_supported("usb-serial")) {
++        return;
++    }
++
++    xhci_test_start(&x, "-chardev null,id=chr0 "
++                        "-device usb-serial,chardev=chr0,always-plugged=on");
++    data = xhci_alloc_page(&x);
++    qtest_clock_step(x.qts, 1000 * 8 * XHCI_MICROFRAME_NS);
++
++    for (int stop = 0; stop < 2; stop++) {
++        uint64_t ring = xhci_configure_ep(&x, epid, EP_TYPE_ISOCH_OUT, 3, 64);
++        uint64_t next = xhci_alloc_page(&x);
++        uint32_t status, control;
++
++        for (int i = 0; i < count; i++) {
++            xhci_write_trb(&x, i < link ? ring + 16 * i
++                                        : next + 16 * (i - link),
++                           data, 64, TRB_TYPE(TR_ISOCH) | TRB_C |
++                           (i == count - 1 ? TRB_TR_IOC : 0) |
++                           TRB_TR_FRAMEID(1000 - count + i));
++        }
++        xhci_write_trb(&x, ring + 16 * link, next, 0,
++                       TRB_TYPE(TR_LINK) | TRB_C);
++
++        xhci_writel(&x, x.doorbell + 4 * x.slot, epid);
++        g_assert_false(xhci_next_event(&x, NULL, NULL));
++        if (stop) {
++            xhci_command(&x, 0, TRB_TYPE(CR_STOP_ENDPOINT) |
++                                (x.slot << 24) | (epid << 16));
++            qtest_clock_step(x.qts, 8 * XHCI_MICROFRAME_NS);
++            g_assert_false(xhci_next_event(&x, NULL, NULL));
++            xhci_writel(&x, x.doorbell + 4 * x.slot, epid);
++        } else {
++            qtest_clock_step(x.qts, XHCI_MICROFRAME_NS);
++        }
++
++        g_assert_true(xhci_next_event(&x, &status, &control));
++        g_assert_cmpuint(TRB_GET_TYPE(control), ==, ER_TRANSFER);
++        g_assert_cmpuint(TRB_GET_CCODE(status), ==, CC_SUCCESS);
++        while (xhci_next_event(&x, NULL, NULL)) {
++            /* drop the ring underrun event */
++        }
++    }
++
++    xhci_test_end(&x);
++}
++
+ static void test_xhci_intr_mfindex_32bit(void)
+ {
+     const unsigned int interval = 6;
+@@ -546,6 +680,10 @@ int main(int argc, char **argv)
+                    test_xhci_address_device_dcbaa_read_error);
+     qtest_add_func("/xhci/pci/isoch/mfindex-32bit",
+                    test_xhci_isoch_mfindex_32bit);
++    qtest_add_func("/xhci/pci/isoch/frame-id",
++                   test_xhci_isoch_frame_id);
++    qtest_add_func("/xhci/pci/isoch/late-backlog",
++                   test_xhci_isoch_late_backlog);
+     qtest_add_func("/xhci/pci/intr/mfindex-32bit",
+                    test_xhci_intr_mfindex_32bit);
+     qtest_add_func("/xhci/pci/isoch/ep-type-mismatch",
+-- 
+2.56.1
+

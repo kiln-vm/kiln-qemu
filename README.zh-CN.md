@@ -41,14 +41,14 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 ## 概览
 
 源码树是上游 QEMU v11.1.4（标签 `upstream-v11.1.4`）打上 4 个补丁，再加上 Kiln 的文档。
-0002–0004 新增的每一项都有自己的参数，不设置就和上游一样。没有参数、始终生效的只有 0001，它修的是 USB
-`SET_CONFIGURATION` 的错误。
+0002–0004 新增的每一项都有自己的参数，不设置就和上游一样。没有参数、始终生效的只有 0001，它修的是
+上游 USB 部分的两处错误。
 
 | | |
 | :--- | :--- |
-| 版本 | `v1.2.1`（2026-12-29），二进制显示 `QEMU emulator version 11.1.4 (v1.2.1)` |
+| 版本 | `v1.2.2`（2026-12-29），二进制显示 `QEMU emulator version 11.1.4 (v1.2.2)` |
 | 上游基线 | QEMU `v11.1.4`，标签 `upstream-v11.1.4`（提交 `6d7abfe5d`） |
-| 补丁集 | 4 个补丁，相对上游标签改动 22 个文件，+1835 / −30 行 |
+| 补丁集 | 4 个补丁，相对上游标签改动 24 个文件，+1999 / −35 行 |
 | 构建 | 仅 `x86_64-softmmu`，启用 KVM，安装到 `/opt/kiln-qemu` |
 | 语言 | C |
 | 平台 | Linux x86_64 宿主机；补丁 0003 仅限 Linux |
@@ -57,7 +57,8 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 
 | 补丁 | 类别 | 子系统 | 文件 | 新增内容 | 引入版本 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| [0001](patches/0001-usb-host-return-STALL-on-invalid-SET_CONFIGURATION-p.patch) | USB 修复 | USB 直通 | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` 修复（无参数） | v1.0.0，v1.1.1 重做 |
+| [0001](patches/0001-hw-usb-fix-invalid-SET_CONFIGURATION-and-late-isochr.patch) | USB 修复 | USB 直通 | `hw/usb/host-libusb.c` | `SET_CONFIGURATION` 修复（无参数） | v1.0.0，v1.1.1 重做 |
+| | | USB 控制器 | `hw/usb/hcd-xhci.c`、`usb-hcd-xhci-test.c` | 迟到的声音包立即发送（无参数） | v1.2.2 |
 | [0002](patches/0002-hw-add-options-for-SMBIOS-ACPI-PCI-and-HDA-identity.patch) | 硬件信息 | SMBIOS | `smbios.c`、`smbios.h`、`fw_cfg.c`、`qemu-options.hx` | `chassis-type`、`processor-*`、`error-correction`、`form_factor`、`mem_type` 等 | v1.0.0，v1.1.4 增补 |
 | | | ACPI | `aml-build.c`、`acpi-build.c`、`x86.c` | `x-oem-creator-id`、`x-fwcfg-acpi`、`x-acpi-waet` | v1.0.0 |
 | | | PCI / HDA | `pci.c`、`x86.c`、`nvme/ctrl.c`、`hda-codec.c` | `x-id-*`、`x-pci-subvendor-id`、`x-pci-subdevice-id` | v1.0.0，v1.1.4 增补 |
@@ -92,7 +93,25 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 - **主循环不再卡住。** `SET_CONFIGURATION` 不再同步调用 `usb_host_abort_xfers()`：释放接口时这些传输
   已经结束，同步等待最长会让主循环停 250 ms。
 
-这个补丁没有参数，对所有 `usb-host` 设备生效。
+这处修复没有参数，对所有 `usb-host` 设备生效。
+
+### USB 声音不再断 2 秒 0001
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/late-packets-zh-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/kiln-qemu/images/late-packets-zh-light.svg">
+  <img alt="补丁 0001：虚拟机停住 136 毫秒时，USB 声音在上游和修复后各断多久" src="docs/kiln-qemu/images/late-packets-zh-light.svg" width="100%">
+</picture>
+
+- **原因。** USB 的声音每毫秒发一个包，Windows 给每个包写上该在哪一毫秒发出。这个编号（帧号）只有 11 位，
+  2048 毫秒转一圈。迟到超过 32 毫秒的包，上游会当成下一圈的，再等一圈才发。所以虚拟机或 QEMU 只停住一下，
+  耳机和麦克风就一起断 2 秒。编号刚转完一圈时，迟到 1 毫秒也会这样。
+- **现在迟到的包立即发送。** USB 控制器的规范（xHCI §4.11.2.5）规定，最多只能提前 895 毫秒排包，超出这个范围的编号
+  只可能已经过去。没到时间的包照旧等到时间再发，与上游相同。
+- **积压再多也会发完。** 上游限制一次最多连续处理 256 个包。超出的部分在下一个 0.125 毫秒接着处理，
+  不用等客户机再通知一次；客户机停用这个端点时一起取消。
+
+停住的那一段仍然没有声音，这处修复只去掉多等的 2 秒。它没有参数，对 `qemu-xhci`、`nec-usb-xhci` 上的所有 USB 设备生效。
 
 ### SMBIOS 字段 0002
 
@@ -215,8 +234,8 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 
 - **源码。** `upstream-v11.1.4` 是导入 QEMU 11.1.4 的单个提交。`patches/` 里每个补丁是其上的一类改动；
   把 4 个补丁 `git am` 到该标签上，得到的代码与 `main` 分支相同（见 [开发](#开发)）。
-- **补丁。** 一类一个：0001 USB 修复和 0003 USB 输入都改 USB 直通（`hw/usb/host-libusb.c`）；0002 改硬件信息：SMBIOS、ACPI、
-  PCI 标识（`pci.c`、x86 机器、NVMe 与 HDA 编解码器）；0004 改 AMD 虚拟化：模拟的 IOMMU 和 CPU。
+- **补丁。** 一类一个：0001 USB 修复和 0003 USB 输入都改 USB 直通（`hw/usb/host-libusb.c`），0001 还改 USB 控制器
+  （`hw/usb/hcd-xhci.c`）；0002 改硬件信息：SMBIOS、ACPI、PCI 标识（`pci.c`、x86 机器、NVMe 与 HDA 编解码器）；0004 改 AMD 虚拟化：模拟的 IOMMU 和 CPU。
 - **构建。** 一个 `x86_64-softmmu`、启用 KVM 的 `qemu-system-x86_64`，装在 `/opt/kiln-qemu/bin/`，
   `share/qemu` 指向发行版的 `/usr/share/qemu`。
 - **使用方。** Kiln 启动 `[qemu] binary` 指定的程序（先看虚拟机自己的，再看 `host.toml`，最后是 `kilnd --qemu`）。
@@ -244,6 +263,19 @@ flowchart LR
   <img alt="补丁 0001：v1.1.1 前后 USB 设备拔插的处理过程" src="docs/kiln-qemu/images/usb-replug-zh-light.svg" width="100%">
 </picture>
 
+### USB 控制器何时发送一个声音包 0001
+
+```mermaid
+flowchart LR
+    A["声音包<br/>带帧号"] --> B{"帧号在未来<br/>895 ms 以内？"}
+    B -- "是" --> W["等到那一毫秒再发"]
+    B -- "否，已经迟到" --> L["立即发送"]
+    L --> N{"已连续处理<br/>256 个包？"}
+    N -- "否" --> A
+    N -- "是" --> T["0.125 ms 后接着处理"]
+    T --> A
+```
+
 ### 输入桥接如何处理一条控制指令 0003
 
 ```mermaid
@@ -261,7 +293,7 @@ flowchart LR
 
 ## 运行效果
 
-以下输出来自 v1.2.1 二进制与 `kiln` 命令行，没有启动任何客户机。
+以下输出来自 v1.2.2 二进制与 `kiln` 命令行，没有启动任何客户机。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/kiln-qemu/images/term-version-dark.svg">
@@ -305,11 +337,11 @@ flowchart LR
 `qemu-system-x86_64`）、该版本的 `.patch` 文件和 `SHA256SUMS.txt`。
 
 ```bash
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.1/kiln-qemu-v1.2.1-linux-x86_64.tar.gz
-curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.1/SHA256SUMS.txt
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.2/kiln-qemu-v1.2.2-linux-x86_64.tar.gz
+curl -LO https://github.com/kiln-vm/kiln-qemu/releases/download/v1.2.2/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-mkdir kiln-qemu-v1.2.1 && tar -xzf kiln-qemu-v1.2.1-linux-x86_64.tar.gz -C kiln-qemu-v1.2.1
-sudo install -Dm755 "$(find kiln-qemu-v1.2.1 -type f -name qemu-system-x86_64)" \
+mkdir kiln-qemu-v1.2.2 && tar -xzf kiln-qemu-v1.2.2-linux-x86_64.tar.gz -C kiln-qemu-v1.2.2
+sudo install -Dm755 "$(find kiln-qemu-v1.2.2 -type f -name qemu-system-x86_64)" \
   /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
@@ -333,7 +365,7 @@ sudo apt install -y build-essential ninja-build meson pkg-config python3 python3
 
 ```bash
 git clone https://github.com/kiln-vm/kiln-qemu.git && cd kiln-qemu
-git checkout v1.2.1
+git checkout v1.2.2
 mkdir -p build && cd build
 ../configure --prefix=/opt/kiln-qemu --target-list=x86_64-softmmu \
   --enable-kvm --enable-libusb --enable-linux-aio --enable-linux-io-uring \
@@ -347,7 +379,7 @@ sudo install -Dm755 qemu-system-x86_64 /opt/kiln-qemu/bin/qemu-system-x86_64
 sudo mkdir -p /opt/kiln-qemu/share && sudo ln -sfn /usr/share/qemu /opt/kiln-qemu/share/qemu
 ```
 
-版本字符串取自 `git describe`，所以从 `v1.2.1` 标签构建的二进制显示 `11.1.4 (v1.2.1)`。发行版二进制另外做了 `strip`。
+版本字符串取自 `git describe`，所以从 `v1.2.2` 标签构建的二进制显示 `11.1.4 (v1.2.2)`。发行版二进制另外做了 `strip`。
 
 ### 只用补丁
 
@@ -500,7 +532,7 @@ input-control-delta-bits=12,input-control-x-offset=2,input-control-y-offset=3
 | 仓库 | 角色 | 最新版本 | 语言 |
 | :--- | :--- | :--- | :--- |
 | [kiln](https://github.com/kiln-vm/kiln) | 编排器：`kilnd` 守护进程 + `kiln` 命令行 | v0.9.3 | Rust |
-| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 按类别划分的补丁 | v1.2.1 | C |
+| [kiln-qemu](https://github.com/kiln-vm/kiln-qemu) | QEMU 11.1.4 + 按类别划分的补丁 | v1.2.2 | C |
 | [kiln-ovmf](https://github.com/kiln-vm/kiln-ovmf) | 动态 OEM UEFI 固件（edk2-stable202611） | v1.1.1 | EDK II / Python |
 | [kiln-hardware-profile](https://github.com/kiln-vm/kiln-hardware-profile) | Plan v2 插件：一致的 OEM 硬件身份 | v1.4.0 | Python |
 | [kiln-vm-check](https://github.com/kiln-vm/kiln-vm-check) | Windows 客户机身份与一致性检查工具 | v1.2.0 | Go |
@@ -531,7 +563,7 @@ v1.2.0 及以前分成 7 个补丁，新旧编号对照见 [更新日志](docs/k
 
 1. 一个类别一个补丁：先看属于哪一类，并进那一类的补丁。四类都不合适，才新增一个类别和补丁，编号往后排，已有的编号不变。
 2. 除了 USB 修复，每一项都要有自己的参数，不写时和上游完全一样。
-3. 能自动检查的带上测试，放在 `tests/qtest/`，0004 就是这样。
+3. 能自动检查的带上测试，放在 `tests/qtest/`，0001 和 0004 就是这样。
 4. 写进 [PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md) 里对应的一节和更新日志；要由插件填值的，在插件对应的小节加开关，默认关闭。
 
 四个补丁互不依赖，每个都能单独打到上游标签上。
@@ -540,7 +572,7 @@ v1.2.0 及以前分成 7 个补丁，新旧编号对照见 [更新日志](docs/k
 
 补丁集按“每个类别一个提交”维护在上游标签之上，后续改动并入它所属的那个补丁。每次改动在 `main` 上仍是单独的提交：
 
-- 0001：`fbcc2ece6`、`e4aeac842`
+- 0001：`fbcc2ece6`、`e4aeac842`、`87ab5a669`
 - 0002：SMBIOS 的 `65fe9aebd`、`ce520b147`、`cdbf5f33e`，ACPI 的 `29bae7377`，PCI / HDA 的 `fb0e93718`、`6aa0428f3`
 - 0003：`d5a8ab524`、`7908fdaa6`、`81ca850a2`、`2ecb152af`
 - 0004：IOMMU 的 `090bd633c`，CPU 的 `c90a1af44`
@@ -587,6 +619,7 @@ kiln-qemu/
 │   ├── CHANGELOG.md             # 版本变更
 │   └── images/                  # README 配图（浅色/深色 SVG）
 ├── hw/usb/host-libusb.c         # 0001、0003
+├── hw/usb/hcd-xhci.c            # 0001
 ├── hw/smbios/smbios.c           # 0002
 ├── hw/acpi/aml-build.c          # 0002
 ├── hw/i386/acpi-build.c         # 0002、0004
@@ -597,7 +630,7 @@ kiln-qemu/
 ├── hw/nvme/ctrl.c               # 0002
 ├── hw/audio/hda-codec.c         # 0002
 ├── target/i386/cpu.c            # 0004
-├── tests/qtest/                 # 0004 的测试：amd-iommu-test.c、test-x86-cpuid-compat.c
+├── tests/qtest/                 # 0001 的测试：usb-hcd-xhci-test.c；0004 的测试：amd-iommu-test.c、test-x86-cpuid-compat.c
 ├── include/hw/…                 # 0002 的头文件
 ├── qemu-options.hx              # 0002、0004
 ├── README.md                    # 英文说明

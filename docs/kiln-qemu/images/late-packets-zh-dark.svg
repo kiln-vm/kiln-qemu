@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 452" width="1280" height="452" role="img" aria-label="0001 USB sound while the guest stands still for 136 ms">
+<title>0001 USB sound while the guest stands still for 136 ms</title>
+<defs>
+  <style>
+    .sans { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace; }
+    .t-text { fill: #f0f6fc; }
+    .t-muted { fill: #9198a1; }
+    .t-subtle { fill: #6e7681; }
+    
+  </style>
+<linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d1117"/><stop offset="1" stop-color="#151b23"/></linearGradient>
+<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.1" fill="#3d444d"/></pattern>
+</defs>
+<rect x="0" y="0" width="1280" height="452" rx="16" fill="url(#bg-grad)" stroke="none" stroke-width="1"/>
+<rect x="0.5" y="0.5" width="1279" height="451" rx="16" fill="none" stroke="#3d444d" stroke-width="1"/>
+<text x="40" y="48" class="sans t-text" font-size="20" font-weight="700" text-anchor="start" xml:space="preserve">0001 · 放音时虚拟机停住 136 毫秒</text><text x="40" y="70" class="sans t-muted" font-size="12.5" font-weight="400" text-anchor="start" xml:space="preserve">每毫秒一个声音包，提前排好 30 毫秒；在自动测试里量出</text>
+<rect x="36" y="96" width="1208" height="292" rx="12" fill="#151b23" stroke="none" stroke-width="1"/>
+<rect x="36.5" y="96.5" width="1207" height="291" rx="12" fill="none" stroke="#3d444d" stroke-width="1"/>
+<path d="M355.92,108 V358" stroke="#3d444d"/>
+<text x="355.92" y="376" class="sans t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">0 毫秒</text>
+<path d="M542.32,108 V358" stroke="#3d444d"/>
+<text x="542.32" y="376" class="sans t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">500 毫秒</text>
+<path d="M728.72,108 V358" stroke="#3d444d"/>
+<text x="728.72" y="376" class="sans t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">1000 毫秒</text>
+<path d="M915.12,108 V358" stroke="#3d444d"/>
+<text x="915.12" y="376" class="sans t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">1500 毫秒</text>
+<path d="M1101.52,108 V358" stroke="#3d444d"/>
+<text x="1101.52" y="376" class="sans t-subtle" font-size="11" font-weight="500" text-anchor="middle" xml:space="preserve">2000 毫秒</text>
+<text x="56" y="141" class="sans t-text" font-size="14.5" font-weight="700" text-anchor="start" xml:space="preserve">虚拟机</text>
+<text x="56" y="160" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">运行</text>
+<rect x="300" y="124" width="55.92" height="40" rx="6" fill="#60a5fa" stroke="none" stroke-width="1" fill-opacity="0.3"/>
+<rect x="300.5" y="124.5" width="54.92" height="39" rx="6" fill="none" stroke="#60a5fa" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="406.621" y="124" width="825.379" height="40" rx="6" fill="#60a5fa" stroke="none" stroke-width="1" fill-opacity="0.3"/>
+<rect x="407.121" y="124.5" width="824.379" height="39" rx="6" fill="none" stroke="#60a5fa" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="356.92" y="127" width="48.7008" height="34" rx="4" fill="#f0883e" stroke="none" stroke-width="1" fill-opacity="0.16"/>
+<rect x="357.42" y="127.5" width="47.7008" height="33" rx="4" fill="none" stroke="#f0883e" stroke-width="1.4"/>
+<text x="418.621" y="149" class="sans t-text" font-size="13.5" font-weight="700" text-anchor="start" xml:space="preserve">停住 136 毫秒</text>
+<text x="56" y="225" class="sans t-text" font-size="14.5" font-weight="700" text-anchor="start" xml:space="preserve">上游 QEMU</text>
+<text x="56" y="244" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">耳机里的声音</text>
+<rect x="300" y="208" width="66.7312" height="40" rx="6" fill="#3fb950" stroke="none" stroke-width="1" fill-opacity="0.3"/>
+<rect x="300.5" y="208.5" width="65.7312" height="39" rx="6" fill="none" stroke="#3fb950" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="1130.23" y="208" width="101.774" height="40" rx="6" fill="#3fb950" stroke="none" stroke-width="1" fill-opacity="0.3"/>
+<rect x="1130.73" y="208.5" width="100.774" height="39" rx="6" fill="none" stroke="#3fb950" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="367.731" y="211" width="761.494" height="34" rx="4" fill="#ff7b72" stroke="none" stroke-width="1" fill-opacity="0.16"/>
+<rect x="368.231" y="211.5" width="760.494" height="33" rx="4" fill="none" stroke="#ff7b72" stroke-width="1.4"/>
+<text x="748.478" y="233" class="sans" fill="#ff7b72" font-size="14" font-weight="700" text-anchor="middle" xml:space="preserve">静音 2048 毫秒</text>
+<text x="56" y="309" class="sans t-text" font-size="14.5" font-weight="700" text-anchor="start" xml:space="preserve">kiln-qemu 0001</text>
+<text x="56" y="328" class="sans t-muted" font-size="12" font-weight="400" text-anchor="start" xml:space="preserve">耳机里的声音</text>
+<rect x="300" y="292" width="66.7312" height="40" rx="6" fill="#3fb950" stroke="none" stroke-width="1" fill-opacity="0.3"/>
+<rect x="300.5" y="292.5" width="65.7312" height="39" rx="6" fill="none" stroke="#3fb950" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="406.621" y="292" width="825.379" height="40" rx="6" fill="#3fb950" stroke="none" stroke-width="1" fill-opacity="0.3"/>
+<rect x="407.121" y="292.5" width="824.379" height="39" rx="6" fill="none" stroke="#3fb950" stroke-width="1" stroke-opacity="0.55"/>
+<rect x="367.731" y="295" width="37.8896" height="34" rx="4" fill="#ff7b72" stroke="none" stroke-width="1" fill-opacity="0.16"/>
+<rect x="368.231" y="295.5" width="36.8896" height="33" rx="4" fill="none" stroke="#ff7b72" stroke-width="1.4"/>
+<text x="418.621" y="317" class="sans t-text" font-size="13.5" font-weight="700" text-anchor="start" xml:space="preserve">静音 107 毫秒</text>
+<text x="40" y="418" class="sans t-muted" font-size="13" font-weight="400" text-anchor="start" xml:space="preserve">每个包写着自己该在哪一毫秒发出，这个编号 2048 毫秒转一圈。迟到超过 32 毫秒的包，上游当成下一圈的，所以再等一圈。</text>
+</svg>
