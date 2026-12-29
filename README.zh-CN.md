@@ -41,8 +41,8 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 ## 概览
 
 源码树是上游 QEMU v11.1.4（标签 `upstream-v11.1.4`）打上 4 个补丁，再加上 Kiln 的文档。
-0002–0004 新增的每一项都有自己的参数，不设置就和上游一样。没有参数、始终生效的只有 0001，它修的是
-上游 USB 部分的两处错误。
+0002–0004 新增的每一项都有自己的参数，不设置就和上游一样。没有参数、始终生效的只有 0001，
+它修的是上游 USB 部分的两处错误。
 
 | | |
 | :--- | :--- |
@@ -88,10 +88,10 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
   所以设备插回后接口一直没有重新占用，接下来的 `SET_INTERFACE` 报 `LIBUSB_ERROR_NOT_FOUND`，
   USB 麦克风等设备在客户机里用不了。
 - **释放时清干净状态。** `usb_host_release_interfaces()` 同时清零 `configuration`、`ninterfaces`
-  和 `altsetting[]`，与 `usb_host_claim_interfaces()` 设置的字段成对，设备重新打开时旧的备用设置号
-  不会触发 `usb_host_ep_update()` 的断言。
-- **主循环不再卡住。** `SET_CONFIGURATION` 不再同步调用 `usb_host_abort_xfers()`：释放接口时这些传输
-  已经结束，同步等待最长会让主循环停 250 ms。
+  和 `altsetting[]`，与 `usb_host_claim_interfaces()` 设置的字段成对，
+  设备重新打开时旧的备用设置号不会触发 `usb_host_ep_update()` 的断言。
+- **主循环不再卡住。** `SET_CONFIGURATION` 不再同步调用 `usb_host_abort_xfers()`：
+  释放接口时这些传输已经结束，同步等待最长会让主循环停 250 ms。
 
 这处修复没有参数，对所有 `usb-host` 设备生效。
 
@@ -106,8 +106,8 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 - **原因。** USB 的声音每毫秒发一个包，Windows 给每个包写上该在哪一毫秒发出。这个编号（帧号）只有 11 位，
   2048 毫秒转一圈。迟到超过 32 毫秒的包，上游会当成下一圈的，再等一圈才发。所以虚拟机或 QEMU 只停住一下，
   耳机和麦克风就一起断 2 秒。编号刚转完一圈时，迟到 1 毫秒也会这样。
-- **现在迟到的包立即发送。** USB 控制器的规范（xHCI §4.11.2.5）规定，最多只能提前 895 毫秒排包，超出这个范围的编号
-  只可能已经过去。没到时间的包照旧等到时间再发，与上游相同。
+- **现在迟到的包立即发送。** USB 控制器的规范（xHCI §4.11.2.5）规定，最多只能提前 895 毫秒排包，
+  超出这个范围的编号只可能已经过去。没到时间的包照旧等到时间再发，与上游相同。
 - **积压再多也会发完。** 上游限制一次最多连续处理 256 个包。超出的部分在下一个 0.125 毫秒接着处理，
   不用等客户机再通知一次；客户机停用这个端点时一起取消。
 
@@ -127,8 +127,8 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
   不设置时保持上游的 `6`（多比特 ECC）。
 - **`-smbios type=17,form_factor=<n>`** 设置内存物理形态，例如 `9` DIMM、`13` SODIMM。
   不设置时保持 `0x09`（DIMM）。
-- **`-smbios type=17,mem_type=<n>`** 设置内存类型，例如 `24` DDR3、`26` DDR4、`34` DDR5。只写它时，表中的
-  总位宽与数据位宽填 64 位，类型细节填 `0x0080`（Synchronous）。不设置时与上游相同：类型 `0x07`（RAM），
+- **`-smbios type=17,mem_type=<n>`** 设置内存类型，例如 `24` DDR3、`26` DDR4、`34` DDR5。只写它时，
+  表中的总位宽与数据位宽填 64 位，类型细节填 `0x0080`（Synchronous）。不设置时与上游相同：类型 `0x07`（RAM），
   类型细节 `0x02`（Other）。
 - **`total_width`、`data_width`、`type_detail`**（同样写在 `type=17` 上）单独设置位宽和类型细节，
   例如带 ECC 的内存条写 `total_width=72`。
@@ -156,8 +156,8 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
   （如 `pcie-root-port`）写到 SSVID capability 的 `+4` / `+6`，前提是桥有这个 capability。
 - **NVMe。** 在 `nvme` 上，`x-id-vendor` / `x-id-device` 优先于 `use-intel-id`；只写一个时，另一个保持原来的值。
 - **整机默认子系统 ID。** `-machine q35,x-pci-subvendor-id=0x…,x-pci-subdevice-id=0x…` 修改 QEMU
-  分配给所有“设备模型自己没设子系统 ID”的 PCI 设备的默认值（上游为 `0x1AF4:0x1100`）。以这种方式改了
-  子系统厂商后，SSVID capability 里仍是 `0x1B36` 或 `0x1AF4`、且没设 `x-id-subvendor` 的桥也改用整机默认值。
+  分配给所有“设备模型自己没设子系统 ID”的 PCI 设备的默认值（上游为 `0x1AF4:0x1100`）。
+  以这种方式改了子系统厂商后，SSVID capability 里仍是 `0x1B36` 或 `0x1AF4`、且没设 `x-id-subvendor` 的桥也改用整机默认值。
   设为 `0` 则不改。
 - **HDA 编解码器的 ID。** `hda-output`、`hda-duplex`、`hda-micro` 也有同名的四个参数，分别改编解码器 ID 和子系统 ID
   的厂商、设备部分。不设置时与上游相同，例如默认 `mixer=on` 的 `hda-duplex` 两个 ID 都是 `0x1af40022`。
@@ -219,8 +219,8 @@ SMBIOS 机箱与内存字段、ACPI 表头与可选表开关、PCI ID 覆写、U
 
 ### AMD-V 的编号数量 0004
 
-- **`-cpu ...,x-svm-asids=<n>`** 设置客户机在 CPUID `0x8000000A` 的 `EBX` 里读到的 ASID 数量，也就是 AMD-V 能给
-  虚拟机编多少个号。上游写死为 `16`，真实处理器各不相同，查法见 [PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md)。
+- **`-cpu ...,x-svm-asids=<n>`** 设置客户机在 CPUID `0x8000000A` 的 `EBX` 里读到的 ASID 数量，
+  也就是 AMD-V 能给虚拟机编多少个号。上游写死为 `16`，真实处理器各不相同，查法见 [PARAMETERS.md](docs/kiln-qemu/PARAMETERS.md)。
 - **只改这个数字。** CPUID 的其他内容不变。CPU 没有 SVM 时没有这一项，写了也不起作用。
 - **默认 `16`**，与上游相同；最小 `2`，因为 0 号留给虚拟机监控程序自己，小于 2 时 QEMU 报错、不启动。
 
