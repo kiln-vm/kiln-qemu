@@ -1,0 +1,497 @@
+From f3f2570d2432084377d5c4158a143ce24ece37a6 Mon Sep 17 00:00:00 2001
+From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:47:20 -0500
+Subject: [PATCH] amd-iommu: add x-slot-alias to assign a multi-function device
+
+VFIO attaches a host IOMMU group to a single address space, while the
+emulated AMD IOMMU gives every PCI function its own. A card whose
+functions share a group, such as a graphics card with HDMI audio, cannot
+be assigned behind amd-iommu: QEMU stops with "group N used in multiple
+address spaces".
+
+- x-slot-alias=on: functions 1 to 7 of the slot below a PCIe port use the
+  requester ID of function 0, for DMA and for interrupts
+- IVRS lists them as aliases of function 0, also functions that are
+  plugged in later
+- Without the option, the table and the behaviour stay as upstream
+- qtest: DMA, interrupts and IVRS with the option off and on, also for
+  devices behind a conventional bridge
+---
+ hw/i386/acpi-build.c         |  41 +++++-
+ hw/i386/amd_iommu-stub.c     |   5 +
+ hw/i386/amd_iommu.c          |  40 ++++++
+ hw/i386/amd_iommu.h          |   4 +
+ qemu-options.hx              |   8 ++
+ tests/qtest/amd-iommu-test.c | 249 +++++++++++++++++++++++++++++++++++
+ 6 files changed, 342 insertions(+), 5 deletions(-)
+
+diff --git a/hw/i386/acpi-build.c b/hw/i386/acpi-build.c
+index 524ef23bf..69ec4745c 100644
+--- a/hw/i386/acpi-build.c
++++ b/hw/i386/acpi-build.c
+@@ -1754,12 +1754,22 @@ build_waet(GArray *table_data, BIOSLinker *linker, const char *oem_id,
+ static void
+ insert_ivhd(PCIBus *bus, PCIDevice *dev, void *opaque)
+ {
++    AMDVIState *s = AMD_IOMMU_DEVICE(x86_iommu_get_default());
+     GArray *table_data = opaque;
++    int alias = amdvi_alias_devfn(s, bus, dev->devfn);
+     uint32_t entry;
+ 
+-    /* "Select" IVHD entry, type 0x2 */
+-    entry = PCI_BUILD_BDF(pci_bus_num(bus), dev->devfn) << 8 | 0x2;
+-    build_append_int_noprefix(table_data, entry, 4);
++    if (alias != dev->devfn) {
++        /* "Alias Select" IVHD entry, type 0x42, 8 bytes */
++        entry = PCI_BUILD_BDF(pci_bus_num(bus), dev->devfn) << 8 | 0x42;
++        build_append_int_noprefix(table_data, entry, 4);
++        entry = PCI_BUILD_BDF(pci_bus_num(bus), alias) << 8 | 0x0;
++        build_append_int_noprefix(table_data, entry, 4);
++    } else {
++        /* "Select" IVHD entry, type 0x2 */
++        entry = PCI_BUILD_BDF(pci_bus_num(bus), dev->devfn) << 8 | 0x2;
++        build_append_int_noprefix(table_data, entry, 4);
++    }
+ 
+     if (object_dynamic_cast(OBJECT(dev), TYPE_PCI_BRIDGE)) {
+         PCIBus *sec_bus = pci_bridge_get_sec_bus(PCI_BRIDGE(dev));
+@@ -1782,8 +1792,29 @@ insert_ivhd(PCIBus *bus, PCIDevice *dev, void *opaque)
+              * be more thorough here.
+              */
+             if (sec == sub) { /* leaf bus */
++                int first = PCI_DEVFN(0, 0);
++
++                /*
++                 * With x-slot-alias=on, functions 1 to 7 of the slot are
++                 * aliases of function 0, also those plugged in later.
++                 */
++                if (amdvi_alias_devfn(s, sec_bus, PCI_DEVFN(0, 7)) == first) {
++                    /* "Select" IVHD entry, type 0x2 */
++                    entry = PCI_BUILD_BDF(sec, first) << 8 | 0x2;
++                    build_append_int_noprefix(table_data, entry, 4);
++                    /* "Alias Start of Range" IVHD entry, type 0x43, 8 bytes */
++                    entry = PCI_BUILD_BDF(sec, PCI_DEVFN(0, 1)) << 8 | 0x43;
++                    build_append_int_noprefix(table_data, entry, 4);
++                    entry = PCI_BUILD_BDF(sec, first) << 8 | 0x0;
++                    build_append_int_noprefix(table_data, entry, 4);
++                    /* "End of Range" IVHD entry, type 0x4 */
++                    entry = PCI_BUILD_BDF(sec, PCI_DEVFN(0, 7)) << 8 | 0x4;
++                    build_append_int_noprefix(table_data, entry, 4);
++                    first = PCI_DEVFN(1, 0);
++                }
++
+                 /* "Start of Range" IVHD entry, type 0x3 */
+-                entry = PCI_BUILD_BDF(sec, PCI_DEVFN(0, 0)) << 8 | 0x3;
++                entry = PCI_BUILD_BDF(sec, first) << 8 | 0x3;
+                 build_append_int_noprefix(table_data, entry, 4);
+                 /* "End of Range" IVHD entry, type 0x4 */
+                 entry = PCI_BUILD_BDF(sub, PCI_DEVFN(31, 7)) << 8 | 0x4;
+@@ -1808,7 +1839,7 @@ insert_ivhd(PCIBus *bus, PCIDevice *dev, void *opaque)
+                 pcie_cap_get_type(dev) == PCI_EXP_TYPE_PCI_BRIDGE) {
+                 dev_id_b = dev_id_a;
+             } else {
+-                dev_id_b = PCI_BUILD_BDF(pci_bus_num(bus), dev->devfn);
++                dev_id_b = PCI_BUILD_BDF(pci_bus_num(bus), alias);
+             }
+ 
+             /* "Alias Start of Range" IVHD entry, type 0x43, 8 bytes */
+diff --git a/hw/i386/amd_iommu-stub.c b/hw/i386/amd_iommu-stub.c
+index d62a3732e..48ee816cd 100644
+--- a/hw/i386/amd_iommu-stub.c
++++ b/hw/i386/amd_iommu-stub.c
+@@ -24,3 +24,8 @@ uint64_t amdvi_extended_feature_register(AMDVIState *s)
+ {
+     return AMDVI_DEFAULT_EXT_FEATURES;
+ }
++
++int amdvi_alias_devfn(AMDVIState *s, PCIBus *bus, int devfn)
++{
++    return devfn;
++}
+diff --git a/hw/i386/amd_iommu.c b/hw/i386/amd_iommu.c
+index 90252c52a..8730219ae 100644
+--- a/hw/i386/amd_iommu.c
++++ b/hw/i386/amd_iommu.c
+@@ -2207,6 +2207,43 @@ static int __amdvi_int_remap_msi(AMDVIState *iommu,
+     return ret;
+ }
+ 
++/*
++ * VFIO attaches a host IOMMU group to a single address space, while every
++ * function has its own here.  With x-slot-alias=on, functions 1 to 7 of the
++ * slot below a PCIe port use the requester ID of function 0, for DMA and for
++ * interrupts, so that a multi-function device in one group can be assigned.
++ * insert_ivhd() describes the same rule to the guest.
++ */
++int amdvi_alias_devfn(AMDVIState *s, PCIBus *bus, int devfn)
++{
++    if (s->slot_alias && !PCI_SLOT(devfn) &&
++        pci_bus_is_express(bus) && !pci_bus_is_root(bus)) {
++        return PCI_DEVFN(0, 0);
++    }
++    return devfn;
++}
++
++/* amdvi_alias_devfn() for the source ID of an interrupt */
++static uint16_t amdvi_alias_sid(AMDVIState *s, uint16_t sid)
++{
++    PCMachineState *pcms;
++    PCIDevice *dev;
++
++    if (!s->slot_alias) {
++        return sid;
++    }
++
++    pcms = PC_MACHINE(qdev_get_machine());
++    dev = pci_find_device(pcms->pcibus, PCI_BUS_NUM(sid),
++                          PCI_BDF_TO_DEVFN(sid));
++    if (!dev) {
++        return sid;
++    }
++
++    return PCI_BUILD_BDF(PCI_BUS_NUM(sid),
++                         amdvi_alias_devfn(s, pci_get_bus(dev), dev->devfn));
++}
++
+ /* Interrupt remapping for MSI/MSI-X entry */
+ static int amdvi_int_remap_msi(AMDVIState *iommu,
+                                MSIMessage *origin,
+@@ -2239,6 +2276,7 @@ static int amdvi_int_remap_msi(AMDVIState *iommu,
+         goto out;
+     }
+ 
++    sid = amdvi_alias_sid(iommu, sid);
+     if (!amdvi_get_dte(iommu, sid, dte)) {
+         return -AMDVI_IR_ERR;
+     }
+@@ -2408,6 +2446,7 @@ static AddressSpace *amdvi_host_dma_iommu(PCIBus *bus, void *opaque, int devfn)
+     AMDVIAddressSpace *amdvi_dev_as;
+     AMDVIAsKey *key;
+ 
++    devfn = amdvi_alias_devfn(s, bus, devfn);
+     amdvi_dev_as = amdvi_as_lookup(s, bus, devfn);
+ 
+     /* allocate memory during the first run */
+@@ -2757,6 +2796,7 @@ static const Property amdvi_properties[] = {
+     DEFINE_PROP_BOOL("xtsup", AMDVIState, xtsup, false),
+     DEFINE_PROP_STRING("pci-id", AMDVIState, pci_id),
+     DEFINE_PROP_BOOL("dma-remap", AMDVIState, dma_remap, false),
++    DEFINE_PROP_BOOL("x-slot-alias", AMDVIState, slot_alias, false),
+ };
+ 
+ static const VMStateDescription vmstate_amdvi_sysbus = {
+diff --git a/hw/i386/amd_iommu.h b/hw/i386/amd_iommu.h
+index c06ccaf92..fadc998cf 100644
+--- a/hw/i386/amd_iommu.h
++++ b/hw/i386/amd_iommu.h
+@@ -374,8 +374,12 @@ struct AMDVIState {
+ 
+     /* DMA address translation */
+     bool dma_remap;
++
++    /* x-slot-alias=on command line, see amdvi_alias_devfn() */
++    bool slot_alias;
+ };
+ 
+ uint64_t amdvi_extended_feature_register(AMDVIState *s);
++int amdvi_alias_devfn(AMDVIState *s, PCIBus *bus, int devfn);
+ 
+ #endif
+diff --git a/qemu-options.hx b/qemu-options.hx
+index 12959bf9a..cf3c14a47 100644
+--- a/qemu-options.hx
++++ b/qemu-options.hx
+@@ -1365,6 +1365,14 @@ SRST
+         128-bit IRTE format with 32-bit destination field by the guest. Required
+         to support routing interrupts to vCPUs with APIC IDs larger than 0xff.
+ 
++    ``x-slot-alias=on|off`` (default: off)
++        Functions 1 to 7 of the slot below a PCIe port use the requester ID of
++        function 0, and the IVRS table lists them as its aliases. This lets
++        ``-device vfio-pci,...`` pass through the functions of one device that
++        share a host IOMMU group, such as a graphics card and its audio
++        controller. The ``amd-iommu`` device must come before them on the
++        command line.
++
+ ERST
+ 
+ DEF("name", HAS_ARG, QEMU_OPTION_name,
+diff --git a/tests/qtest/amd-iommu-test.c b/tests/qtest/amd-iommu-test.c
+index fb2851158..373a4e722 100644
+--- a/tests/qtest/amd-iommu-test.c
++++ b/tests/qtest/amd-iommu-test.c
+@@ -4,12 +4,39 @@
+ 
+ #include "qemu/osdep.h"
+ #include "libqtest.h"
++#include "libqos/fw_cfg.h"
++#include "libqos/pci.h"
++#include "libqos/pci-pc.h"
++#include "libqos/qos-iommu-testdev.h"
+ #include "hw/i386/amd_iommu.h"
++#include "hw/pci/pci_regs.h"
++#include "qemu/bswap.h"
+ 
+ #define CMDBUF_ADDR       0x200000
+ #define CMDBUF_LEN_FIELD  8
+ #define CMDBUF_ENTRIES    (1U << CMDBUF_LEN_FIELD)
+ 
++/*
++ * x-slot-alias test: a card with five functions, each with tables and a target
++ * page of its own.  Function 4 is a conventional bridge.
++ */
++#define EMPTY_BUS         1
++#define CARD_BUS          2
++#define BRIDGE_BUS        3
++#define BRIDGE_FN         4
++#define DEVID(bus, fn)    ((bus) << 8 | (fn))
++#define DEVTAB_ADDR       0x300000
++#define DEVTAB_PAGES      5
++#define PT_ADDR(fn)       (0x400000 + (fn) * 0x1000)
++#define TARGET_ADDR(fn)   (0x500000 + (fn) * 0x1000)
++#define INTTAB_ADDR(fn)   (0x600000 + (fn) * 0x1000)
++#define VECTOR(fn, data)  (0x40 + (fn) * 0x10 + (data))
++#define DMA_IOVA          0x10000
++#define MSI_ADDR          0xfee00000
++#define EDU_RAISE_IRQ     0x60
++
++#define ACPI_TABLES_SIZE  0x20000
++
+ static inline uint64_t amdvi_reg_readq(QTestState *s, uint64_t offset)
+ {
+     return qtest_readq(s, AMDVI_BASE_ADDR + offset);
+@@ -68,9 +95,231 @@ static void test_cmdbuf_head_wrap(void)
+     qtest_quit(s);
+ }
+ 
++/* Give a function a page table and an interrupt table of its own */
++static void set_up_function(QTestState *s, int fn)
++{
++    uint64_t entry = DEVTAB_ADDR +
++                     DEVID(CARD_BUS, fn) * AMDVI_MMIO_DEVTAB_ENTRY_SIZE;
++    uint64_t perm = AMDVI_DEV_PERM_READ | AMDVI_DEV_PERM_WRITE;
++    uint64_t cmd = CMDBUF_ADDR + fn * AMDVI_COMMAND_SIZE;
++    int data;
++
++    qtest_writeq(s, PT_ADDR(fn) + (DMA_IOVA >> 12) * 8,
++                 TARGET_ADDR(fn) | perm | AMDVI_DEV_VALID);
++    for (data = 0; data <= BRIDGE_FN; data++) {
++        qtest_writel(s, INTTAB_ADDR(fn) + data * 4,
++                     VECTOR(fn, data) << 16 | AMDVI_IR_REMAP_ENABLE);
++    }
++
++    /* one level of page table, 256 interrupts */
++    qtest_writeq(s, entry, PT_ADDR(fn) | perm | 1 << AMDVI_DEV_MODE_RSHIFT |
++                 AMDVI_DEV_TRANSLATION_VALID | AMDVI_DEV_VALID);
++    qtest_writeq(s, entry + 8, fn + 1);     /* domain ID */
++    qtest_writeq(s, entry + 16, INTTAB_ADDR(fn) | 8 << 1 |
++                 (uint64_t)AMDVI_IR_INTCTL_REMAP << AMDVI_IR_INTCTL_SHIFT |
++                 AMDVI_IR_REMAP_ENABLE);
++
++    qtest_writeq(s, cmd, (uint64_t)AMDVI_CMD_INVAL_DEVTAB_ENTRY << 60 |
++                 DEVID(CARD_BUS, fn));
++    qtest_writeq(s, cmd + 8, 0);
++    amdvi_reg_writeq(s, AMDVI_MMIO_COMMAND_TAIL,
++                     (fn + 1) * AMDVI_COMMAND_SIZE);
++}
++
++/* Give a bridge its bus numbers and a window of the PCI memory */
++static void set_up_bridge(QPCIBus *bus, uint16_t devid, uint8_t secondary,
++                          uint8_t subordinate, uint16_t base, uint16_t limit)
++{
++    QPCIDevice *dev = qpci_device_find(bus, devid);
++
++    g_assert_nonnull(dev);
++    qpci_config_writeb(dev, PCI_PRIMARY_BUS, devid >> 8);
++    qpci_config_writeb(dev, PCI_SECONDARY_BUS, secondary);
++    qpci_config_writeb(dev, PCI_SUBORDINATE_BUS, subordinate);
++    qpci_config_writew(dev, PCI_MEMORY_BASE, base);
++    qpci_config_writew(dev, PCI_MEMORY_LIMIT, limit);
++    qpci_device_enable(dev);
++    g_free(dev);
++}
++
++/*
++ * Read the IVRS table as a guest does: the requester ID that each device ID
++ * uses, or -1 if the table does not list the device ID.
++ */
++static int *read_ivrs(QTestState *s)
++{
++    g_autofree uint8_t *tables = g_malloc(ACPI_TABLES_SIZE);
++    QFWCFG *fw_cfg = pc_fw_cfg_init(s);
++    size_t size = qfw_cfg_get_file(fw_cfg, "etc/acpi/tables", tables,
++                                   ACPI_TABLES_SIZE);
++    int *ids = g_new(int, 1 << 16);
++    uint8_t *entry, *end;
++    int first = 0, target = -1;
++
++    pc_fw_cfg_uninit(fw_cfg);
++    g_assert_cmpuint(size, <=, ACPI_TABLES_SIZE);
++    memset(ids, 0xff, sizeof(*ids) << 16);
++
++    for (entry = tables; memcmp(entry, "IVRS", 4); entry++) {
++        g_assert(entry + 48 < tables + size);
++    }
++
++    /* the first IVHD block, its entries start after 24 bytes */
++    entry += 48;
++    g_assert_cmphex(entry[0], ==, 0x10);
++    end = entry + lduw_le_p(entry + 2);
++    for (entry += 24; entry < end; entry += entry[0] & 0x40 ? 8 : 4) {
++        int devid = lduw_le_p(entry + 1);
++
++        switch (entry[0]) {
++        case 0x02: /* Select */
++            ids[devid] = devid;
++            break;
++        case 0x42: /* Alias Select */
++            ids[devid] = lduw_le_p(entry + 5);
++            break;
++        case 0x03: /* Start of Range */
++            first = devid;
++            target = -1;
++            break;
++        case 0x43: /* Alias Start of Range */
++            first = devid;
++            target = lduw_le_p(entry + 5);
++            break;
++        case 0x04: /* End of Range */
++            for (; first <= devid; first++) {
++                ids[first] = target < 0 ? first : target;
++            }
++            break;
++        }
++    }
++    return ids;
++}
++
++/*
++ * By default every function of the card uses its own tables, and the device
++ * behind the bridge uses those of the bridge.  With x-slot-alias=on all of
++ * them use those of function 0, and the guest is told so.
++ */
++static void test_slot_alias(const void *opaque)
++{
++    static const struct {
++        uint16_t devid;
++        int fn;         /* whose tables it uses by default */
++        bool msi;       /* edu raises an MSI, iommu-testdev does DMA */
++    } devs[] = {
++        { DEVID(CARD_BUS, 0), 0, false },
++        { DEVID(CARD_BUS, 1), 1, false },
++        { DEVID(CARD_BUS, 2), 2, true },
++        { DEVID(CARD_BUS, 3), 3, true },
++        { DEVID(BRIDGE_BUS, QPCI_DEVFN(1, 0)), BRIDGE_FN, false },
++        { DEVID(BRIDGE_BUS, QPCI_DEVFN(2, 0)), BRIDGE_FN, true },
++    };
++    bool alias = GPOINTER_TO_INT(opaque);
++    g_autoptr(GString) irr = g_string_new("IRR\t ");
++    g_autofree char *lapic = NULL;
++    g_autofree int *ivrs = NULL;
++    uint16_t window;
++    QTestState *s;
++    QPCIBus *bus;
++    int i;
++
++    if (!qtest_has_machine("q35") || !qtest_has_device("pcie-root-port") ||
++        !qtest_has_device("pci-bridge") || !qtest_has_device("edu") ||
++        !qtest_has_device("iommu-testdev")) {
++        g_test_skip("q35, pcie-root-port, pci-bridge, edu or iommu-testdev "
++                    "not available");
++        return;
++    }
++
++    s = qtest_initf("-M q35 -nodefaults "
++                    "-device amd-iommu,dma-remap=on,x-slot-alias=%s "
++                    "-device pcie-root-port,bus=pcie.0,addr=2.0,chassis=1 "
++                    "-device pcie-root-port,id=rp,bus=pcie.0,addr=3.0,chassis=2 "
++                    "-device iommu-testdev,bus=rp,addr=0.0,multifunction=on "
++                    "-device iommu-testdev,bus=rp,addr=0.1 "
++                    "-device edu,bus=rp,addr=0.2 -device edu,bus=rp,addr=0.3 "
++                    "-device pci-bridge,id=br,bus=rp,addr=0.4,chassis_nr=3 "
++                    "-device iommu-testdev,bus=br,addr=1.0 "
++                    "-device edu,bus=br,addr=2.0",
++                    alias ? "on" : "off");
++
++    /* 5 MiB for the BARs of the card, the last two are behind the bridge */
++    bus = qpci_new_pc(s, NULL);
++    window = bus->mmio_alloc_ptr >> 16;
++    set_up_bridge(bus, QPCI_DEVFN(2, 0), EMPTY_BUS, EMPTY_BUS, 0xfff0, 0);
++    set_up_bridge(bus, QPCI_DEVFN(3, 0), CARD_BUS, BRIDGE_BUS,
++                  window, window + 0x40);
++    set_up_bridge(bus, DEVID(CARD_BUS, BRIDGE_FN), BRIDGE_BUS, BRIDGE_BUS,
++                  window + 0x30, window + 0x40);
++
++    ivrs = read_ivrs(s);
++    for (i = 0; i <= BRIDGE_FN; i++) {
++        g_assert_cmphex(ivrs[DEVID(CARD_BUS, i)], ==,
++                        DEVID(CARD_BUS, alias ? 0 : i));
++    }
++    for (i = 0; i < 256; i++) {
++        /* what may be plugged into the empty port later */
++        g_assert_cmphex(ivrs[DEVID(EMPTY_BUS, i)], ==,
++                        DEVID(EMPTY_BUS, alias && i < 8 ? 0 : i));
++        g_assert_cmphex(ivrs[DEVID(BRIDGE_BUS, i)], ==,
++                        DEVID(CARD_BUS, alias ? 0 : BRIDGE_FN));
++    }
++
++    amdvi_reg_writeq(s, AMDVI_MMIO_DEVICE_TABLE,
++                     DEVTAB_ADDR | (DEVTAB_PAGES - 1));
++    amdvi_reg_writeq(s, AMDVI_MMIO_COMMAND_BASE,
++                     CMDBUF_ADDR | ((uint64_t)CMDBUF_LEN_FIELD << 56));
++    amdvi_reg_writeq(s, AMDVI_MMIO_CONTROL,
++                     AMDVI_MMIO_CONTROL_AMDVIEN | AMDVI_MMIO_CONTROL_CMDBUFLEN);
++    for (i = 0; i <= BRIDGE_FN; i++) {
++        set_up_function(s, i);
++    }
++
++    for (i = 0; i < ARRAY_SIZE(devs); i++) {
++        QPCIDevice *dev = qpci_device_find(bus, devs[i].devid);
++        int fn = alias ? 0 : devs[i].fn;
++        QPCIBar bar;
++
++        g_assert_nonnull(dev);
++        qpci_device_enable(dev);
++        bar = qpci_iomap(dev, 0, NULL);
++        if (devs[i].msi) {
++            uint8_t cap = qpci_find_capability(dev, PCI_CAP_ID_MSI, 0);
++
++            qpci_config_writel(dev, cap + PCI_MSI_ADDRESS_LO, MSI_ADDR);
++            qpci_config_writew(dev, cap + PCI_MSI_DATA_64, devs[i].fn);
++            qpci_config_writew(dev, cap + PCI_MSI_FLAGS, PCI_MSI_FLAGS_ENABLE);
++            qpci_io_writel(dev, bar, EDU_RAISE_IRQ, 1);
++            g_string_append_printf(irr, "%d ", VECTOR(fn, devs[i].fn));
++        } else {
++            uint32_t result = qos_iommu_testdev_trigger_dma(dev, bar, DMA_IOVA,
++                                                            TARGET_ADDR(fn), 4,
++                                                            0);
++
++            g_assert_cmpuint(result, ==, 0);
++            /* the next device must not pass on what this one wrote */
++            qtest_writel(s, TARGET_ADDR(fn), 0);
++        }
++        g_free(dev);
++    }
++
++    /* the local APIC now has these interrupts, and no other */
++    g_string_append(irr, "\r\n");
++    lapic = qtest_hmp(s, "info lapic");
++    g_assert_nonnull(strstr(lapic, irr->str));
++
++    qpci_free_pc(bus);
++    qtest_quit(s);
++}
++
+ int main(int argc, char **argv)
+ {
+     g_test_init(&argc, &argv, NULL);
+     qtest_add_func("/q35/amd-iommu/cmdbuf-head-wrap", test_cmdbuf_head_wrap);
++    qtest_add_data_func("/q35/amd-iommu/slot-alias/off", GINT_TO_POINTER(false),
++                        test_slot_alias);
++    qtest_add_data_func("/q35/amd-iommu/slot-alias/on", GINT_TO_POINTER(true),
++                        test_slot_alias);
+     return g_test_run();
+ }
+-- 
+2.56.1
+

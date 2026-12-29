@@ -1,4 +1,4 @@
-From 6bdcdb17ea3133f4ecef8458f8acf273caee3d80 Mon Sep 17 00:00:00 2001
+From 7dad1a970652964a4e479056ee9c56d8fa99db40 Mon Sep 17 00:00:00 2001
 From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 05:44:25 -0500
 Subject: [PATCH] pci/x86/hda: add x-id-* overrides, bridge SSVID support, and
@@ -17,9 +17,9 @@ Consolidates fb0e93718 and 6aa0428f3:
  hw/nvme/ctrl.c              |  7 ++++
  hw/pci/pci.c                | 73 +++++++++++++++++++++++++++++++++++++
  include/hw/i386/x86.h       |  2 +
- include/hw/pci/pci.h        |  3 ++
+ include/hw/pci/pci.h        |  4 ++
  include/hw/pci/pci_device.h |  4 ++
- 7 files changed, 169 insertions(+), 2 deletions(-)
+ 7 files changed, 170 insertions(+), 2 deletions(-)
 
 diff --git a/hw/audio/hda-codec.c b/hw/audio/hda-codec.c
 index 173fe56be..91b347ecb 100644
@@ -306,14 +306,15 @@ index 982a78a42..26607b18d 100644
  
  #define TYPE_X86_MACHINE   MACHINE_TYPE_NAME("x86")
 diff --git a/include/hw/pci/pci.h b/include/hw/pci/pci.h
-index f2448e941..16661764c 100644
+index f2448e941..a0cf21710 100644
 --- a/include/hw/pci/pci.h
 +++ b/include/hw/pci/pci.h
-@@ -1116,5 +1116,8 @@ MSIMessage pci_get_msi_message(PCIDevice *dev, int vector);
+@@ -1116,5 +1116,9 @@ MSIMessage pci_get_msi_message(PCIDevice *dev, int vector);
  void pci_set_enabled(PCIDevice *pci_dev, bool state);
  void pci_set_power(PCIDevice *pci_dev, bool state);
  int pci_pm_init(PCIDevice *pci_dev, uint8_t offset, Error **errp);
-+void pci_set_global_default_subsystem_id(uint16_t vendor_id, uint16_t device_id);
++void pci_set_global_default_subsystem_id(uint16_t vendor_id,
++                                         uint16_t device_id);
 +uint16_t pci_get_global_default_sub_vendor_id(void);
 +uint16_t pci_get_global_default_sub_device_id(void);
  

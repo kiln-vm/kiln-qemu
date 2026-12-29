@@ -69,5 +69,21 @@
   - `input-control-wheel-offset`：滚轮字节偏移，`255` 表示禁用（默认 `1`）。
   - `input-control-buttons-offset` / `input-control-primary-mask`：按键字节偏移与主按键位掩码（默认 `0` / `1`）。
   - `input-control-max-step=<1..1024>`：单次报告最大叠加步长（默认 `32`）。
-- **QOM 运行态统计属性（只读/监控）**：
+- **QOM 运行态统计属性**：启动后只读，用 QMP `qom-get` 读取；启动参数里不要写。各项含义见 [INPUT-SOCKETS.md 第 6 节](INPUT-SOCKETS.md#6-排查)。
   - `input-control-pending-x`、`input-control-pending-y`、`input-control-last-sequence`、`input-control-received`、`input-control-applied`、`input-control-rejected`、`input-control-expired`、`input-control-synthetic`、`input-control-wake-failures`。
+
+## 5. AMD 虚拟化（补丁 0006、0007）
+
+- **`-device amd-iommu,...,x-slot-alias=on|off`**（补丁 0006，默认 `off`）
+  - `on` 时，直接接在 PCIe 根端口或交换机端口下面的插槽里，功能 1–7 都使用功能 0 的请求者 ID，读写内存和发中断都一样；`IVRS` 表把它们登记为功能 0 的别名，之后插入的功能也包括在内。
+  - 用途：一张卡的几个功能在宿主机上同属一个 IOMMU 组时（例如显卡的画面和声音），可以和 `amd-iommu` 一起直通。`off` 时 QEMU 报 `group N used in multiple address spaces`，不启动。
+  - 不改变根总线 `pcie.0` 上的设备；传统 PCI 桥后面的设备仍跟随桥的 ID。不同插槽的设备在宿主机上同属一个组时，仍然不能一起直通。
+  - 配套要求（都是上游的规定）：直通设备需要 `dma-remap=on`；`amd-iommu` 必须写在直通设备前面。
+  - 用 KVM 时，上游默认不开中断重映射（`amd-iommu` 的 `intremap`），客户机只能用它转换内存地址；需要时加上 `-machine kernel-irqchip=split`。
+- **`-cpu ...,x-svm-asids=<2..4294967295>`**（补丁 0007，默认 `16`）
+  - 设置 CPUID `0x8000000A` 的 `EBX`：AMD-V 的 ASID 数量。CPU 带 SVM 时才有这一项。小于 `2` 时报错，因为 0 号留给虚拟机监控程序自己。
+  - 宿主机处理器自己的数量可以这样查（需要 C 编译器）：
+
+    ```bash
+    printf '#include <cpuid.h>\n#include <stdio.h>\nint main(void) { unsigned a, b, c, d; __cpuid(0x8000000a, a, b, c, d); printf("%%u\\n", b); }\n' > asids.c && cc asids.c -o asids && ./asids
+    ```

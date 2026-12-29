@@ -1,4 +1,4 @@
-From f1a20d60247c715789ce26d2fd8b09d44aa9f478 Mon Sep 17 00:00:00 2001
+From 0a14e8da15bbf41ec6096f2e1d0cea2a4235ef0b Mon Sep 17 00:00:00 2001
 From: Renolis Lyle <Renolis-Lyle@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 05:54:20 -0500
 Subject: [PATCH] usb-host: add input report observer and input control bridge
@@ -11,11 +11,11 @@ Consolidates the usb-host input observer and control bridge commits
 - Slow observer clients lose frames instead of the connection; clients are accepted and dropped from the main loop
 - The primary button is released when its TTL ends, and motion above max-step is sent out, also while the device is idle
 ---
- hw/usb/host-libusb.c | 909 ++++++++++++++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 906 insertions(+), 3 deletions(-)
+ hw/usb/host-libusb.c | 911 ++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 908 insertions(+), 3 deletions(-)
 
 diff --git a/hw/usb/host-libusb.c b/hw/usb/host-libusb.c
-index 92ca5ecc1..01668d695 100644
+index 92ca5ecc1..f32570944 100644
 --- a/hw/usb/host-libusb.c
 +++ b/hw/usb/host-libusb.c
 @@ -38,6 +38,10 @@
@@ -159,7 +159,7 @@ index 92ca5ecc1..01668d695 100644
  static QTAILQ_HEAD(, USBHostDevice) hostdevs =
      QTAILQ_HEAD_INITIALIZER(hostdevs);
  
-@@ -165,6 +261,727 @@ static void usb_host_nodev(USBHostDevice *s);
+@@ -165,6 +261,729 @@ static void usb_host_nodev(USBHostDevice *s);
  static void usb_host_detach_kernel(USBHostDevice *s);
  static void usb_host_attach_kernel(USBHostDevice *s);
  
@@ -227,7 +227,8 @@ index 92ca5ecc1..01668d695 100644
 +        return;
 +    }
 +
-+    s->input_report_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
++    s->input_report_fd = socket(AF_UNIX,
++                                SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 +    if (s->input_report_fd < 0) {
 +        warn_report("usb-host input observer failed to create socket: %s",
 +                    strerror(errno));
@@ -264,7 +265,6 @@ index 92ca5ecc1..01668d695 100644
 +                s->input_report_socket, s->input_report_endpoint);
 +}
 +
-+
 +static void usb_host_input_observer_close(USBHostDevice *s)
 +{
 +    if (s->input_report_fd < 0) {
@@ -285,7 +285,6 @@ index 92ca5ecc1..01668d695 100644
 +                s->input_report_sequence - s->input_report_dropped,
 +                s->input_report_dropped);
 +}
-+
 +
 +static void usb_host_input_observer_emit(USBHostDevice *s, USBPacket *p,
 +                                         const uint8_t *data, size_t length)
@@ -345,6 +344,7 @@ index 92ca5ecc1..01668d695 100644
 +static void usb_host_input_control_init(USBHostDevice *s)
 +{
 +    struct sockaddr_un addr = { 0 };
++    uint32_t x_span, y_span;
 +    size_t path_len;
 +
 +    if (!s->input_control_socket || !s->input_control_socket[0]) {
@@ -375,11 +375,13 @@ index 92ca5ecc1..01668d695 100644
 +        return;
 +    }
 +    if (s->input_control_delta_bits == 12) {
-+        /* Packed 12-bit signed layout (high-rate dongles): X spans bytes
++        /*
++         * Packed 12-bit signed layout (high-rate dongles): X spans bytes
 +         * [x, x+1] (low 8 bits plus the low nibble of x+1, sign at bit 11),
 +         * Y spans [x+1, x+2] (high nibble of x+1 plus the full x+2 byte,
 +         * sign at bit 11 of Y). The middle byte is shared, so Y must start
-+         * exactly one byte after X. */
++         * exactly one byte after X.
++         */
 +        if (s->input_control_y_offset != s->input_control_x_offset + 1 ||
 +            s->input_control_x_offset + 3 >
 +                s->input_control_report_length) {
@@ -406,10 +408,10 @@ index 92ca5ecc1..01668d695 100644
 +                    s->input_control_y_offset);
 +        return;
 +    }
-+    uint32_t x_span = (s->input_control_delta_bits == 12) ? 3 :
-+                      (s->input_control_delta_bits / 8);
-+    uint32_t y_span = (s->input_control_delta_bits == 12) ? 2 :
-+                      (s->input_control_delta_bits / 8);
++    x_span = (s->input_control_delta_bits == 12) ? 3 :
++             (s->input_control_delta_bits / 8);
++    y_span = (s->input_control_delta_bits == 12) ? 2 :
++             (s->input_control_delta_bits / 8);
 +    if (s->input_control_wheel_offset !=
 +            USB_HOST_INPUT_CONTROL_DISABLED_OFFSET &&
 +        (s->input_control_wheel_offset >=
@@ -434,7 +436,7 @@ index 92ca5ecc1..01668d695 100644
 +         s->input_control_buttons_offset <
 +             s->input_control_y_offset + y_span)) {
 +        warn_report("usb-host input control button layout is invalid: "
-+                    "offset=%u mask=%#x",
++                    "offset=%u mask=0x%x",
 +                    s->input_control_buttons_offset,
 +                    s->input_control_primary_mask);
 +        return;
@@ -479,7 +481,7 @@ index 92ca5ecc1..01668d695 100644
 +    qemu_set_fd_handler(s->input_control_fd,
 +                        usb_host_input_control_ready, NULL, s);
 +    info_report("usb-host input control enabled: endpoint=0x%02x "
-+                "length=%u offsets=%u/%u wheel=%u buttons=%u/%#x "
++                "length=%u offsets=%u/%u wheel=%u buttons=%u/0x%x "
 +                "max-step=%u socket=%s",
 +                s->input_control_endpoint,
 +                s->input_control_report_length,
@@ -887,7 +889,7 @@ index 92ca5ecc1..01668d695 100644
  /* ------------------------------------------------------------------------ */
  
  #ifndef LIBUSB_LOG_LEVEL_WARNING /* older libusb didn't define these */
-@@ -477,14 +1294,44 @@ static void LIBUSB_CALL usb_host_req_complete_data(struct libusb_transfer *xfer)
+@@ -477,14 +1296,44 @@ static void LIBUSB_CALL usb_host_req_complete_data(struct libusb_transfer *xfer)
      USBHostRequest *r = xfer->user_data;
      USBHostDevice  *s = r->host;
      bool disconnect = (xfer->status == LIBUSB_TRANSFER_NO_DEVICE);
@@ -935,7 +937,7 @@ index 92ca5ecc1..01668d695 100644
      }
      trace_usb_host_req_complete(s->bus_num, s->addr, r->p,
                                  r->p->status, r->p->actual_length);
-@@ -1255,6 +2102,8 @@ static void usb_host_realize(USBDevice *udev, Error **errp)
+@@ -1255,6 +2104,8 @@ static void usb_host_realize(USBDevice *udev, Error **errp)
          usb_host_auto_check(NULL);
      }
  
@@ -944,7 +946,7 @@ index 92ca5ecc1..01668d695 100644
      s->exit.notify = usb_host_exit_notifier;
      qemu_add_exit_notifier(&s->exit);
  }
-@@ -1264,6 +2113,12 @@ static void usb_host_instance_init(Object *obj)
+@@ -1264,6 +2115,12 @@ static void usb_host_instance_init(Object *obj)
      USBDevice *udev = USB_DEVICE(obj);
      USBHostDevice *s = USB_HOST_DEVICE(udev);
  
@@ -957,7 +959,7 @@ index 92ca5ecc1..01668d695 100644
      device_add_bootindex_property(obj, &s->bootindex,
                                    "bootindex", NULL,
                                    &udev->qdev);
-@@ -1273,6 +2128,8 @@ static void usb_host_unrealize(USBDevice *udev)
+@@ -1273,6 +2130,8 @@ static void usb_host_unrealize(USBDevice *udev)
  {
      USBHostDevice *s = USB_HOST_DEVICE(udev);
  
@@ -966,7 +968,7 @@ index 92ca5ecc1..01668d695 100644
      qemu_remove_exit_notifier(&s->exit);
      if (s->needs_autoscan) {
          QTAILQ_REMOVE(&hostdevs, s, next);
-@@ -1698,6 +2555,8 @@ static void usb_host_handle_data(USBDevice *udev, USBPacket *p)
+@@ -1698,6 +2557,8 @@ static void usb_host_handle_data(USBDevice *udev, USBPacket *p)
      }
  
      p->status = USB_RET_ASYNC;
@@ -975,7 +977,7 @@ index 92ca5ecc1..01668d695 100644
  }
  
  static void usb_host_flush_ep_queue(USBDevice *dev, USBEndpoint *ep)
-@@ -1850,6 +2709,50 @@ static const Property usb_host_dev_properties[] = {
+@@ -1850,6 +2711,50 @@ static const Property usb_host_dev_properties[] = {
                      USB_HOST_OPT_PIPELINE, true),
      DEFINE_PROP_BOOL("suppress-remote-wake", USBHostDevice,
                       suppress_remote_wake, true),

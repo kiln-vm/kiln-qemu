@@ -1,5 +1,18 @@
 # kiln-qemu 更新日志
 
+## [v1.2.0] - 2026-12-29
+
+新增一类补丁“AMD 虚拟化”，两个补丁各管一个子系统，都默认关闭；不写参数时和 v1.1.4 一样：
+
+- **0006（AMD IOMMU，`090bd633c`）**：`amd-iommu` 新增 `x-slot-alias`。打开后，PCIe 端口下面同一插槽的几个功能共用功能 0 的地址空间和中断设置，并写进 `IVRS` 表。之前，画面和声音同属一个 IOMMU 组的显卡不能和 `amd-iommu` 一起直通，QEMU 报 `group N used in multiple address spaces`。
+- **0007（x86 CPU，`c90a1af44`）**：新增 `x-svm-asids`，设置客户机看到的 ASID 数量（CPUID `0x8000000A` 的 `EBX`），默认仍是上游的 `16`。
+- **自动测试**：`amd-iommu-test` 检查 `x-slot-alias` 开和关时的内存读写、中断和 `IVRS` 表；`test-x86-cpuid-compat` 检查 `x-svm-asids` 的默认值和设定值。
+- **0003、0004、0005（并入 `9383ea27b`）**：只整理代码格式，功能、参数和报文不变；0003 的标题去掉多余的“3/4”。
+- [INPUT-SOCKETS.md](INPUT-SOCKETS.md) 的计数器表补上 `input-control-wake-failures` 和每一项的判断方法。
+- README 新增补丁分类和新内容归类的规则；补丁集的核对改为和 `main` 比较。
+
+尚未在客户机里和真实显卡一起测试。
+
 ## [v1.1.4] - 2026-12-28
 
 `0002`、`0004` 里写死的值都改成参数，重新导出 `patches/0002`（并入 `cdbf5f33e`）与 `patches/0004`（并入 `6aa0428f3`）。从这一版起，除 `0001` 修正的 USB 错误外，不写参数就和原版 QEMU 11.1.4 一样：

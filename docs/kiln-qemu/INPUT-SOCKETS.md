@@ -148,15 +148,18 @@ input-control-y-offset = "4"
 控制接口不回应错误，用计数器判断。它们是 `usb-host` 设备的 QOM 属性，用 QMP `qom-get` 读取，路径为
 `/machine/peripheral/<设备 ID>`：
 
-| 属性 | 含义 |
-| :--- | :--- |
-| `input-control-received` | 收到的数据报 |
-| `input-control-rejected` | 被拒绝：长度、magic、版本、序号、存活时间、flags 或发出时间不合法 |
-| `input-control-expired` | 到期作废，或主键到期抬起 |
-| `input-control-applied` | 发生了叠加的报告 |
-| `input-control-synthetic` | 其中由 QEMU 合成的报告 |
-| `input-control-pending-x`、`-pending-y` | 还没用完的位移 |
-| `input-control-last-sequence` | 上一条被接受的序号 |
+| 属性 | 含义 | 怎么看 |
+| :--- | :--- | :--- |
+| `input-control-received` | 收到的数据报 | 不涨：指令没有送到 |
+| `input-control-rejected` | 被拒绝：长度、magic、版本、序号、存活时间、flags 或发出时间不合法 | 在涨：对照[第 3 节](#3-控制)的规则检查，最常见的是重启后又从 1 开始编号 |
+| `input-control-expired` | 到期作废，或主键到期抬起 | 在涨：指令到得太晚，或位移没来得及用完 |
+| `input-control-applied` | 发生了叠加的报告 | 在涨：控制在生效 |
+| `input-control-synthetic` | 其中由 QEMU 合成的报告 | 鼠标静止时会涨，属于正常 |
+| `input-control-wake-failures` | 要合成报告时，取消等待中的 IN 传输失败 | 通常为 `0` |
+| `input-control-pending-x`、`-pending-y` | 还没用完的位移 | 用完回到 `0`；停在别的值：端点填错，或客户机没有在读取鼠标 |
+| `input-control-last-sequence` | 上一条被接受的序号 | 新指令的序号必须比它大 |
+
+虚拟机启动后，这些属性只能读，不能改。不要把它们写进启动参数：`input-control-last-sequence` 写大了，序号不比它大的指令都会被拒绝。
 
 Kiln 自己占用虚拟机的 QMP 连接，也不显示这些计数；需要看时，单独启动 QEMU 调试。
 
